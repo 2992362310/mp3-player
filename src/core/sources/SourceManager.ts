@@ -55,18 +55,13 @@ class SourceManager {
     const source = this.sources.get(sourceId);
     if (!source) throw new Error(`音源 ${sourceId} 不存在`);
 
-    try {
-      return await source.search({
-        keyword,
-        page: options?.page || 1,
-        pageSize: options?.limit || 20,
-        signal: options?.signal,
-      });
-    } catch (error) {
-      if ((error as { name?: string })?.name === 'AbortError') throw error;
-      console.error(`[SourceManager] 搜索失败 (${sourceId}):`, error);
-      return { songs: [], hasMore: false };
-    }
+    // AbortError 与真实失败都上抛，由调用方决定降级或提示
+    return await source.search({
+      keyword,
+      page: options?.page || 1,
+      pageSize: options?.limit || 20,
+      signal: options?.signal,
+    });
   }
 
   /** 获取播放地址：从首选音质向下降级 */

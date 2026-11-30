@@ -2,7 +2,7 @@
  * GD Music API 服务类
  * 文档: https://music-api.gdstudio.xyz/api.php
  *
- * 稳定音乐源: netease, kuwo, joox, bilibili
+ * 官方标注当前可用音乐源: netease, joox, bilibili（文档 2026-09-16）
  * 访问限制: 5分钟内不超过50次请求
  */
 
@@ -101,7 +101,7 @@ const MAX_CACHE_ENTRIES = 80;
 const REQUEST_LIMIT = 50;
 const REQUEST_WINDOW = 5 * 60 * 1000;
 const COOLDOWN_MS = 60 * 1000;
-const MAX_RETRIES = 2;
+const MAX_RETRIES = 1;
 const RETRY_BASE_DELAY_MS = 400;
 
 function sleep(ms: number) {
@@ -111,7 +111,7 @@ function sleep(ms: number) {
 /**
  * GD Music API 服务类
  */
-class GDMusicApiService {
+export class GDMusicApiService {
   private cache: Map<string, CacheItem<unknown>> = new Map();
   private requestTimestamps: number[] = [];
   private cooldownUntil = 0;
@@ -181,12 +181,15 @@ class GDMusicApiService {
     const msg = error instanceof Error ? error.message : String(error ?? '');
     if (msg.includes('请求频率超限')) return false;
     if (msg.includes('HTTP error! status: 4')) return false;
+    // 服务端 5xx（含 503）是整体故障，重试只会重复消耗限流配额，直接快速失败
+    if (msg.includes('服务暂时不可用') || msg.includes('HTTP error! status: 5')) {
+      return false;
+    }
     return (
-      msg.includes('服务暂时不可用') ||
       msg.includes('Failed to fetch') ||
       msg.includes('NetworkError') ||
       msg.includes('network') ||
-      msg.includes('HTTP error! status: 5')
+      msg.includes('网络异常')
     );
   }
 

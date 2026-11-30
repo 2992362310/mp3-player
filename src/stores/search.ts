@@ -505,6 +505,7 @@ export const useSearchStore = defineStore('search', () => {
       hasMore.value = false;
     }
 
+    let lastFailure: unknown = null;
     try {
       for (let i = 0; i < plan.targets.length; i++) {
         if (signal.aborted || isStale(gen)) return;
@@ -522,6 +523,7 @@ export const useSearchStore = defineStore('search', () => {
           applySourceResult(sid, result, plan.append);
         } catch (e) {
           if (isAbortError(e) || isStale(gen)) return;
+          lastFailure = e;
           if (plan.append) {
             sourceHasMore.value.set(sid, false);
           } else {
@@ -533,6 +535,10 @@ export const useSearchStore = defineStore('search', () => {
 
       if (isStale(gen)) return;
       finishSearch(plan);
+      // 没有任何结果且所有音源都失败时，把真实原因显示出来
+      if (results.value.length === 0 && lastFailure) {
+        error.value = formatUserError(lastFailure, '搜索失败，请稍后再试');
+      }
     } catch (e) {
       if (isAbortError(e) || isStale(gen)) return;
       // 分页失败时回到上一页，否则再点加载会跳过这一页

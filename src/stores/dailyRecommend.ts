@@ -145,19 +145,30 @@ export const useDailyRecommendStore = defineStore('dailyRecommend', () => {
       const heard = new Set(options.player.recentPlays.map(songKey));
 
       // 关键词轮转到不同音源，避免全部压在同一个源上
+      let lastFailure: unknown = null;
       for (let i = 0; i < plan.keywords.length; i++) {
         if (signal.aborted || gen !== loadGen) return;
         const sourceInfo = enabled[i % enabled.length];
         if (i > 0) await delay(BETWEEN_REQUEST_MS, signal);
         if (signal.aborted || gen !== loadGen) return;
 
-        const result = await sourceManager.search(plan.keywords[i], sourceInfo.id, {
-          page: 1,
-          limit: PER_KEYWORD_LIMIT,
-          signal,
-        });
-        if (gen !== loadGen || signal.aborted) return;
-        aggregate.push(...result.songs);
+        try {
+          const result = await sourceManager.search(plan.keywords[i], sourceInfo.id, {
+            page: 1,
+            limit: PER_KEYWORD_LIMIT,
+            signal,
+          });
+          if (gen !== loadGen || signal.aborted) return;
+          aggregate.push(...result.songs);
+        } catch (e) {
+          // 单个关键词失败只跳过，不影响整批推荐
+          if (isAbortError(e) || gen !== loadGen || signal.aborted) return;
+          lastFailure = e;
+        }
+      }
+
+      if (aggregate.length === 0 && lastFailure) {
+        throw lastFailure;
       }
 
       if (gen !== loadGen) return;

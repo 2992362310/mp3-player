@@ -83,34 +83,24 @@ export class GDMusicSource implements ISourcePlugin {
   async search(params: SearchParams): Promise<SearchResult> {
     const { keyword, page = 1, pageSize = 20, signal } = params;
 
-    try {
-      const result = await gdMusicApi.search({
-        keyword,
-        source: this.source,
-        page,
-        limit: pageSize,
-        signal,
-      });
+    // 错误原样上抛，由 store 决定是显示还是降级；AbortError 自然冒泡
+    const result = await gdMusicApi.search({
+      keyword,
+      source: this.source,
+      page,
+      limit: pageSize,
+      signal,
+    });
 
-      // 转换为标准格式
-      const songs = await Promise.all(
-        result.songs.map((song) => this.normalizeSong(song)),
-      );
+    const songs = await Promise.all(
+      result.songs.map((song) => this.normalizeSong(song)),
+    );
 
-      return {
-        songs,
-        total: result.total,
-        hasMore: songs.length === pageSize,
-      };
-    } catch (error) {
-      if ((error as { name?: string })?.name === 'AbortError') throw error;
-      console.error(`[${this.id}] 搜索失败:`, error);
-      return {
-        songs: [],
-        total: 0,
-        hasMore: false,
-      };
-    }
+    return {
+      songs,
+      total: result.total,
+      hasMore: songs.length === pageSize,
+    };
   }
 
   /**
@@ -346,6 +336,8 @@ export function createGDMusicSources(): ISourcePlugin[] {
       icon: "mdi:music-box",
       color: "#FF5722",
       description: "酷我音乐，好音质",
+      // 官方已将其移出「当前可用」名单，默认关闭
+      enabled: false,
     },
     {
       source: "kugou",
