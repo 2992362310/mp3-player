@@ -67,14 +67,6 @@
 
       <!-- 底部控制器 -->
       <PlayerBar />
-
-      <!-- 免责声明：低调展示，鼠标悬停可查看完整内容 -->
-      <footer
-        class="legal-footer"
-        title="墨韵 MoYun 仅供个人学习与交流使用，非商业用途。音乐作品版权归原作者及版权方所有；本站音源来自第三方公开接口，不存储、不上传任何音频文件。请支持正版，如涉及侵权请联系移除。"
-      >
-        仅供学习交流 · 音乐版权归原作者所有 · 音源来自第三方公开接口 · 请支持正版
-      </footer>
     </div>
 
     <StickerLayer />
@@ -250,26 +242,5 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-
-/* 底部免责页脚：低调小字，尽量不干扰界面 */
-.legal-footer {
-  flex-shrink: 0;
-  min-height: var(--legal-footer-h);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 12px;
-  border-top: 1px var(--stroke-style-decor) color-mix(in srgb, var(--line-soft) 40%, transparent);
-  color: var(--faint);
-  opacity: 0.75;
-  font-family: var(--ui-font);
-  font-size: 10px;
-  line-height: 1.3;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  user-select: none;
 }
 </style>
