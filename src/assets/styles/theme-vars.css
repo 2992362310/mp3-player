@@ -1,5 +1,8 @@
 :root,
 html[data-theme='paper'] {
+  /* 底部免责页脚高度（供各浮层偏移统一引用） */
+  --legal-footer-h: 20px;
+
   --paper-bg: #faf7f0;
   --paper-grid: rgba(150, 132, 100, 0.05);
   --ink: #2a2722;

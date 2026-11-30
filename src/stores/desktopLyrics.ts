@@ -7,6 +7,7 @@ import {
   closeDesktopLyrics,
   createLyricsChannel,
   getDesktopLyricsMode,
+  isEmbeddedContext,
   onDesktopLyricsClose,
   openDesktopLyrics,
   type DesktopLyricsAction,
@@ -22,6 +23,8 @@ export const useDesktopLyricsStore = defineStore('desktopLyrics', () => {
 
   const mode = ref<DesktopLyricsWindowMode>(getDesktopLyricsMode());
   const isOpen = computed(() => mode.value !== null);
+  /** iframe 内只能走页内浮层；顶层且浏览器支持时才能用置顶 PiP */
+  const embedded = computed(() => isEmbeddedContext());
   const canUsePip = computed(() => canUseDocumentPip());
 
   let channel: LyricsChannel | null = null;
@@ -88,7 +91,7 @@ export const useDesktopLyricsStore = defineStore('desktopLyrics', () => {
   }
 
   function close() {
-    closeDesktopLyrics();
+    if (mode.value !== 'overlay') closeDesktopLyrics();
     teardown();
     mode.value = null;
   }
@@ -96,6 +99,12 @@ export const useDesktopLyricsStore = defineStore('desktopLyrics', () => {
   async function toggle() {
     if (isOpen.value) {
       close();
+      return;
+    }
+
+    // iframe 内 PiP 与弹窗都不可用，直接使用页内浮层歌词
+    if (embedded.value) {
+      mode.value = 'overlay';
       return;
     }
 
@@ -130,5 +139,5 @@ export const useDesktopLyricsStore = defineStore('desktopLyrics', () => {
     () => push(),
   );
 
-  return { mode, isOpen, canUsePip, toggle, close };
+  return { mode, isOpen, embedded, canUsePip, toggle, close };
 });

@@ -32,6 +32,8 @@ interface GDMusicSourceConfig {
   color: string;
   /** 描述 */
   description: string;
+  /** 是否默认启用（新增源默认关闭，避免多源搜索变慢） */
+  enabled?: boolean;
 }
 
 /**
@@ -72,6 +74,7 @@ export class GDMusicSource implements ISourcePlugin {
     this.color = config.color;
     this.description = config.description;
     this.source = config.source;
+    if (config.enabled !== undefined) this.enabled = config.enabled;
   }
 
   /**
@@ -335,6 +338,7 @@ export function createGDMusicSources(): ISourcePlugin[] {
       icon: "mdi:music-circle",
       color: "#1DB954",
       description: "QQ音乐，听我想听",
+      enabled: false,
     },
     {
       source: "kuwo",
@@ -349,6 +353,7 @@ export function createGDMusicSources(): ISourcePlugin[] {
       icon: "mdi:dog",
       color: "#2196F3",
       description: "酷狗音乐，就是歌多",
+      enabled: false,
     },
     {
       source: "migu",
@@ -356,6 +361,7 @@ export function createGDMusicSources(): ISourcePlugin[] {
       icon: "mdi:music-note-outline",
       color: "#9C27B0",
       description: "咪咕音乐，音乐新生活",
+      enabled: false,
     },
     {
       source: "bilibili",
@@ -373,12 +379,8 @@ export function createGDMusicSources(): ISourcePlugin[] {
     },
   ];
 
-  // 文档标注较稳定的音源；bilibili 用于扩展插件验证
-  const stableSources = ["netease", "kuwo", "joox", "bilibili"];
-
-  return configs
-    .filter((config) => stableSources.includes(config.source))
-    .map((config) => new GDMusicSource(config));
+  // 全部注册，新增源默认关闭。用户可在设置中自行启用，避免默认多源搜索变慢
+  return configs.map((config) => new GDMusicSource(config));
 }
 
 /**

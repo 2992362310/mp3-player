@@ -34,6 +34,10 @@
               </label>
             </div>
             <p v-if="search.enabledSources.length === 0" class="setting-hint">请至少启用一个音源。</p>
+            <p class="setting-hint">
+              「酷狗（直连）/QQ音乐（直连）」走平台官方接口直连，不依赖第三方聚合 API，
+              可在主 API 不稳定时作为备用；默认关闭，按需开启。歌词仍需聚合音源提供。
+            </p>
           </div>
         </section>
 

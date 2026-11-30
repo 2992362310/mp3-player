@@ -35,7 +35,8 @@ export type DesktopLyricsAction =
   | { type: 'close' }
   | { type: 'seek'; index: number };
 
-export type DesktopLyricsWindowMode = 'pip' | 'popup' | null;
+/** overlay = 嵌入场景下在主文档内渲染的浮层歌词 */
+export type DesktopLyricsWindowMode = 'pip' | 'popup' | 'overlay' | null;
 
 interface PictureInPictureHost {
   requestWindow(options: { width: number; height: number }): Promise<Window>;
@@ -55,9 +56,23 @@ function getPipHost(): PictureInPictureHost | null {
   );
 }
 
-/** 当前浏览器能否开启真正置顶的 Document PiP 窗口 */
+/**
+ * 当前页面是否运行在 iframe 中（如 Tauri 桌面端把站点 URL 填进 iframe）。
+ * Document PiP 要求 top-level 上下文，iframe 内不可能成功；弹窗也常被宿主拦截。
+ * 跨域读取 window.top 会抛 SecurityError，同样视为嵌入。
+ */
+export function isEmbeddedContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+/** 当前浏览器能否开启真正置顶的 Document PiP 窗口（iframe 内恒为 false） */
 export function canUseDocumentPip(): boolean {
-  return getPipHost() !== null;
+  return !isEmbeddedContext() && getPipHost() !== null;
 }
 
 /** 歌词窗口是否仍然开启（用户可能从系统窗口边框直接关闭） */

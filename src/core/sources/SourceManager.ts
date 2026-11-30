@@ -77,7 +77,9 @@ class SourceManager {
     const source = this.sources.get(song.sourceId);
     if (!source) throw new Error(`音源不可用：${song.sourceId}`);
 
-    if (song.sourceId !== 'local') {
+    // 限流只约束走 GD 聚合 API 的音源；直连音源与本地音乐不受影响
+    const usesGdApi = song.sourceId !== 'local' && !song.sourceId.endsWith('-direct');
+    if (usesGdApi) {
       const cooldown = gdMusicApi.getCooldownSeconds();
       if (cooldown > 0) {
         throw new Error(`请求频率超限，请约 ${cooldown} 秒后再试`);

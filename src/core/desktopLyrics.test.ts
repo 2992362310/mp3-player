@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LYRICS_CHANNEL,
+  canUseDocumentPip,
   createLyricsChannel,
+  isEmbeddedContext,
   type DesktopLyricsState,
 } from './desktopLyrics';
 
@@ -26,6 +28,20 @@ interface FakeChannel {
 describe('桌面歌词通信协议', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('顶层页面不视为嵌入', () => {
+    vi.stubGlobal('window', { self: {}, top: {} });
+    const win = window as unknown as { self: unknown; top: unknown };
+    win.self = win.top;
+    expect(isEmbeddedContext()).toBe(false);
+  });
+
+  it('iframe 内视为嵌入，且不允许使用 PiP', () => {
+    const top = {};
+    vi.stubGlobal('window', { self: {}, top });
+    expect(isEmbeddedContext()).toBe(true);
+    expect(canUseDocumentPip()).toBe(false);
   });
 
   it('状态快照带上协议标记发往固定通道', () => {
