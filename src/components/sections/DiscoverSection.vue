@@ -110,6 +110,35 @@
         ></div>
       </template>
     </div>
+
+    <!-- 空状态：没有搜索时避免整片空白 -->
+    <div v-else class="discover-empty sketch-card sketch-card-ghost">
+      <div class="empty-hero">
+        <div class="empty-disc" aria-hidden="true">
+          <SketchIcon name="music" :size="42" />
+        </div>
+        <h2 class="empty-title">想听点什么？</h2>
+        <p class="empty-sub">在顶部输入歌名或歌手，按回车开始搜索</p>
+      </div>
+
+      <div v-if="recentHistory.length > 0" class="empty-history">
+        <p class="empty-history-title">最近搜索</p>
+        <div class="empty-history-chips">
+          <button
+            v-for="item in recentHistory"
+            :key="`${item.keyword}-${item.source}`"
+            type="button"
+            class="history-chip"
+            :title="`用 ${sourceName(item.source)} 搜索`"
+            @click="searchFromHistory(item)"
+          >
+            {{ item.keyword }}
+          </button>
+        </div>
+      </div>
+
+      <p class="empty-tip">搜索结果可按音源和歌手筛选，列表到底会自动加载更多</p>
+    </div>
   </div>
 </template>
 
@@ -118,8 +147,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import VirtualSongList from '../VirtualSongList.vue';
 import SongRow from '../SongRow.vue';
 import SketchSelect from '../SketchSelect.vue';
+import SketchIcon from '../icons/SketchIcon.vue';
 import { useAudio } from '../../composables/useAudio';
 import type { Song } from '../../core/sources/types';
+import type { SearchHistoryItem } from '../../stores/search';
 import { isSameSong } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
@@ -139,6 +170,17 @@ let loadMoreObserver: IntersectionObserver | null = null;
 const showResultsPanel = computed(
   () => search.results.length > 0 || search.loading || Boolean(search.keyword.trim()),
 );
+
+const recentHistory = computed(() => search.searchHistory.slice(0, 8));
+
+async function searchFromHistory(item: SearchHistoryItem) {
+  if (item.source && search.enabledSources.some((s) => s.id === item.source)) {
+    search.switchSource(item.source);
+  }
+  if (!search.restoreQuickSearch(item.keyword, search.currentSource)) {
+    await search.searchSongs(item.keyword, search.currentSource);
+  }
+}
 
 watch(
   () => search.results,
@@ -393,5 +435,106 @@ onMounted(() => {
   gap: 8px;
   justify-content: center;
   align-items: center;
+}
+
+/* ===== 空状态 ===== */
+.discover-empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 28px 20px;
+  text-align: center;
+  overflow-y: auto;
+}
+
+.empty-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-disc {
+  width: 92px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: var(--surface);
+  border: 2px dashed var(--border-strong);
+  border-radius: 50%;
+  box-shadow: 4px 4px 0 var(--shadow-ink);
+  transform: rotate(-4deg);
+}
+
+.empty-title {
+  margin: 6px 0 0;
+  font-family: var(--ui-display);
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.empty-sub {
+  margin: 0;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.empty-history {
+  max-width: 520px;
+  width: 100%;
+}
+
+.empty-history-title {
+  margin: 0 0 10px;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--faint);
+  letter-spacing: 0.06em;
+}
+
+.empty-history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.history-chip {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ink-soft);
+  background: var(--surface);
+  border: 1px var(--stroke-style-decor) var(--border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 2px 2px 0 var(--shadow-ink);
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.history-chip:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.empty-tip {
+  margin: 0;
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--faint);
 }
 </style>

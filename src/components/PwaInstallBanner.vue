@@ -134,6 +134,7 @@ async function installNow() {
 onMounted(() => {
   detectEnv();
   window.addEventListener('pwa-update-available', onUpdateAvailable);
+  window.addEventListener('pwa-reset-prompt', resetPrompt);
 
   const currentVisitCount = storage.get<number>(VISIT_COUNT_KEY, 0) + 1;
   storage.set(VISIT_COUNT_KEY, currentVisitCount);
@@ -158,8 +159,19 @@ function onUpdateAvailable() {
   updatePromptDismissed.value = false;
 }
 
+/** 设置页「重新显示安装提示」：清掉冷却与已安装标记，立即重新评估 */
+function resetPrompt() {
+  storage.remove(DISMISS_KEY);
+  storage.remove(INSTALL_KEY);
+  if (storage.get<number>(VISIT_COUNT_KEY, 0) < 2) {
+    storage.set(VISIT_COUNT_KEY, 2);
+  }
+  evaluateVisibility();
+}
+
 onBeforeUnmount(() => {
   window.removeEventListener('pwa-update-available', onUpdateAvailable);
+  window.removeEventListener('pwa-reset-prompt', resetPrompt);
 });
 </script>
 

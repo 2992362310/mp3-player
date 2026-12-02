@@ -35,7 +35,7 @@
             </div>
             <p v-if="search.enabledSources.length === 0" class="setting-hint">请至少启用一个音源。</p>
             <p class="setting-hint">
-              搜索与播放走 GD 聚合接口（5 分钟限 50 次），仅在你主动搜索、播放或生成每日推荐时请求。
+              搜索与播放走 GD 聚合接口（5 分钟限 50 次），仅在你主动搜索或播放时请求。
             </p>
           </div>
         </section>
@@ -58,38 +58,22 @@
         </section>
 
         <section class="settings-section">
-          <h2>主题设置器</h2>
+          <h2>主题与工具</h2>
           <div class="sketch-card">
-            <ThemeCustomizer />
-          </div>
-        </section>
-
-        <section class="settings-section">
-          <h2>快捷键</h2>
-          <div class="sketch-card">
-            <ul class="shortcut-list">
-              <li><kbd>Space</kbd> 播放 / 暂停</li>
-              <li><kbd>←</kbd> / <kbd>→</kbd> 快退 / 快进 5 秒</li>
-              <li><kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd> 上一首 / 下一首</li>
-              <li><kbd>↑</kbd> / <kbd>↓</kbd> 音量加减</li>
-              <li><kbd>M</kbd> 静音切换</li>
-              <li><kbd>L</kbd> 打开 / 关闭歌词</li>
-              <li><kbd>Esc</kbd> 关闭歌词</li>
-            </ul>
-            <p class="setting-hint">在输入框内时快捷键不会触发。</p>
-          </div>
-        </section>
-
-        <section class="settings-section">
-          <h2>数据维护</h2>
-          <div class="sketch-card">
-            <div class="action-row">
-              <button class="btn-action" @click="clearSearchHistory">清空搜索历史</button>
-              <button class="btn-action" @click="player.clearRecentPlays()">清空最近播放</button>
-              <button class="btn-action" @click="ui.openOnboarding">重新查看新手引导</button>
-              <button class="btn-action" @click="resetPwaPrompt">重新显示安装提示</button>
+            <div class="entry-grid">
+              <button type="button" class="entry-card" @click="openModal('theme')">
+                <span class="entry-title">主题设置器</span>
+                <span class="entry-desc">底色、字体、边框、纹理与背景图</span>
+              </button>
+              <button type="button" class="entry-card" @click="openModal('shortcuts')">
+                <span class="entry-title">快捷键</span>
+                <span class="entry-desc">播放控制与音量的键盘快捷键</span>
+              </button>
+              <button type="button" class="entry-card" @click="openModal('data')">
+                <span class="entry-title">数据维护</span>
+                <span class="entry-desc">清空历史记录与重置提示</span>
+              </button>
             </div>
-            <p class="setting-hint">不会删除收藏与播放设置。</p>
           </div>
         </section>
 
@@ -156,6 +140,44 @@
         </section>
       </div>
     </div>
+
+    <!-- 弹窗：主题 / 快捷键 / 数据维护 -->
+    <div v-if="activeModal" class="modal-backdrop" @click.self="closeModal">
+      <section class="modal-card modal-enter" role="dialog" :aria-label="modalTitle">
+        <header class="modal-header">
+          <h3>{{ modalTitle }}</h3>
+          <button type="button" class="modal-close" aria-label="关闭" @click="closeModal">×</button>
+        </header>
+
+        <div class="modal-content main-scroll">
+          <ThemeCustomizer v-if="activeModal === 'theme'" />
+
+          <template v-else-if="activeModal === 'shortcuts'">
+            <ul class="shortcut-list">
+              <li><kbd>Space</kbd> 播放 / 暂停</li>
+              <li><kbd>←</kbd> / <kbd>→</kbd> 快退 / 快进 5 秒</li>
+              <li><kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd> 上一首 / 下一首</li>
+              <li><kbd>↑</kbd> / <kbd>↓</kbd> 音量加减</li>
+              <li><kbd>M</kbd> 静音切换</li>
+              <li><kbd>L</kbd> 打开 / 关闭歌词</li>
+              <li><kbd>Esc</kbd> 关闭歌词</li>
+            </ul>
+            <p class="setting-hint">在输入框内时快捷键不会触发。</p>
+          </template>
+
+          <template v-else>
+            <div class="action-row">
+              <button class="btn-action" @click="clearSearchHistory">清空搜索历史</button>
+              <button class="btn-action" @click="clearRecentPlays">清空最近播放</button>
+              <button class="btn-action" @click="showOnboarding">重新查看新手引导</button>
+              <button class="btn-action" @click="resetPwaPrompt">重新显示安装提示</button>
+            </div>
+            <p class="setting-hint">不会删除收藏与播放设置。清空操作立即生效。</p>
+            <p v-if="dataToast" class="data-toast" role="status">{{ dataToast }}</p>
+          </template>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -165,13 +187,46 @@ import { useSearchStore } from '../../stores/search';
 import { usePlayerStore, type AudioQuality } from '../../stores/player';
 import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
-import storage from '../../core/storage';
-import { computed } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 
 const search = useSearchStore();
 const player = usePlayerStore();
 const ui = useUIStore();
 const stats = useStatsStore();
+
+type ModalId = 'theme' | 'shortcuts' | 'data' | '';
+const activeModal = ref<ModalId>('');
+
+const modalTitle = computed(() => {
+  const titles: Record<Exclude<ModalId, ''>, string> = {
+    theme: '主题设置器',
+    shortcuts: '快捷键',
+    data: '数据维护',
+  };
+  return activeModal.value ? titles[activeModal.value] : '';
+});
+
+function openModal(id: Exclude<ModalId, ''>) {
+  activeModal.value = id;
+  dataToast.value = '';
+}
+
+function closeModal() {
+  activeModal.value = '';
+}
+
+function onEscKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeModal();
+}
+
+watch(activeModal, (value, prev) => {
+  if (value && !prev) window.addEventListener('keydown', onEscKey);
+  else if (!value && prev) window.removeEventListener('keydown', onEscKey);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onEscKey);
+});
 
 const maxWeeklyMinutes = computed(() =>
   Math.max(1, ...stats.weeklyChart.map((d) => d.minutes)),
@@ -190,14 +245,38 @@ function toggleSource(sourceId: string, enabled: boolean) {
   search.setSourceEnabled(sourceId, enabled);
 }
 
+/* ===== 数据维护 ===== */
+const dataToast = ref('');
+let dataToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flashData(msg: string) {
+  dataToast.value = msg;
+  if (dataToastTimer) clearTimeout(dataToastTimer);
+  dataToastTimer = setTimeout(() => {
+    dataToast.value = '';
+    dataToastTimer = null;
+  }, 2000);
+}
+
 function clearSearchHistory() {
   search.clearSearchHistory();
+  flashData('已清空搜索历史');
+}
+
+function clearRecentPlays() {
+  player.clearRecentPlays();
+  flashData('已清空最近播放');
+}
+
+function showOnboarding() {
+  closeModal();
+  ui.openOnboarding();
 }
 
 function resetPwaPrompt() {
-  storage.remove('pwaInstallPromptDismissedAt');
-  storage.remove('pwaVisitCount');
-  storage.remove('pwaInstalled');
+  // 横幅组件监听该事件：重置 storage 后会立即重新评估显示状态
+  window.dispatchEvent(new Event('pwa-reset-prompt'));
+  flashData('已重置，符合条件的设备会重新显示安装提示（部分浏览器需刷新页面）');
 }
 </script>
 
@@ -270,6 +349,123 @@ function resetPwaPrompt() {
   flex-wrap: wrap;
   gap: 8px;
   margin: 6px 0 12px;
+}
+
+/* ===== 主题与工具入口 ===== */
+.entry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.entry-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  font-family: var(--ui-font);
+  background: var(--surface);
+  border: 1px var(--stroke-style-decor) var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 2px 2px 0 var(--shadow-ink);
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.entry-card:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.entry-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.entry-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ===== 弹窗 ===== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  background: rgba(25, 25, 25, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-card {
+  width: min(92vw, 460px);
+  max-height: min(86vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: var(--paper-bg);
+  border: 2px var(--stroke-style-decor) var(--border);
+  border-radius: var(--radius-popover);
+  padding: 16px;
+  color: var(--ink);
+  box-shadow: 4px 4px 0 var(--shadow-ink);
+}
+
+.modal-enter {
+  animation: modalIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.modal-header h3 {
+  margin: 0;
+  font-family: var(--ui-display);
+  font-size: 20px;
+}
+
+.modal-close {
+  border: none;
+  background: none;
+  font-size: 22px;
+  cursor: pointer;
+  color: var(--muted);
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.modal-content {
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-toast {
+  margin: 8px 0 0;
+  color: var(--accent-green);
+  font-family: var(--ui-font);
+  font-size: 14px;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .settings-scroll {
@@ -455,6 +651,10 @@ function resetPwaPrompt() {
 
   .action-row .btn-action {
     width: 100%;
+  }
+
+  .entry-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
