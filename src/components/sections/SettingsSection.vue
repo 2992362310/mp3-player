@@ -58,73 +58,6 @@
         </section>
 
         <section class="settings-section">
-          <h2>桌宠与贴图</h2>
-          <div class="sketch-card">
-            <label class="source-item">
-              <span>显示桌宠</span>
-              <input
-                class="source-toggle"
-                type="checkbox"
-                :checked="pet.enabled"
-                @change="pet.setEnabled(($event.target as HTMLInputElement).checked)"
-              />
-            </label>
-
-            <p class="setting-lead spaced">选择桌宠</p>
-            <div class="pet-pick-row">
-              <button
-                v-for="opt in PET_OPTIONS"
-                :key="opt.id"
-                type="button"
-                :class="['pet-pick', pet.petId === opt.id ? 'active' : '']"
-                :disabled="!pet.enabled"
-                @click="pet.setPetId(opt.id)"
-              >
-                <PetSprites kind="pet" :pet-id="opt.id" :size="44" />
-                <span>{{ opt.label }}</span>
-              </button>
-            </div>
-
-            <p class="setting-lead spaced">摆放贴图</p>
-            <div class="sticker-pick-row">
-              <button
-                v-for="opt in STICKER_OPTIONS"
-                :key="opt.id"
-                type="button"
-                :class="['sticker-pick', pet.placingStickerId === opt.id ? 'active' : '']"
-                :title="`放置${opt.label}`"
-                @click="togglePlace(opt.id)"
-              >
-                <PetSprites kind="sticker" :sticker-id="opt.id" :size="28" />
-                <span>{{ opt.label }}</span>
-              </button>
-            </div>
-
-            <div class="action-row pet-actions">
-              <button
-                type="button"
-                class="btn-action"
-                :disabled="!pet.placingStickerId"
-                @click="pet.cancelPlacing()"
-              >
-                取消放置
-              </button>
-              <button
-                type="button"
-                class="btn-action"
-                :disabled="pet.stickers.length === 0"
-                @click="pet.clearStickers()"
-              >
-                清空贴图（{{ pet.stickers.length }}）
-              </button>
-            </div>
-            <p class="setting-hint">
-              点选贴纸后到页面空白处点击放置；拖动可移动，点 × 或右键可删除。不影响播放与搜索。
-            </p>
-          </div>
-        </section>
-
-        <section class="settings-section">
           <h2>主题设置器</h2>
           <div class="sketch-card">
             <ThemeCustomizer />
@@ -254,9 +187,6 @@
             </div>
             <p class="about-desc">一个手绘风格的多音源在线音乐播放器</p>
             <p class="about-version">版本 {{ APP_VERSION }} · 构建 {{ APP_BUILD_TIME }}</p>
-            <ul class="update-notes">
-              <li v-for="note in UPDATE_NOTES" :key="note">{{ note }}</li>
-            </ul>
           </div>
         </section>
       </div>
@@ -266,21 +196,18 @@
 
 <script setup lang="ts">
 import SketchIcon from '../icons/SketchIcon.vue';
-import PetSprites from '../icons/PetSprites.vue';
 import ThemeCustomizer from '../ThemeCustomizer.vue';
 import { useSearchStore } from '../../stores/search';
 import { usePlayerStore, type AudioQuality } from '../../stores/player';
 import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
-import { PET_OPTIONS, STICKER_OPTIONS, usePetStore, type StickerId } from '../../stores/pet';
 import storage from '../../core/storage';
-import { APP_BUILD_TIME, APP_VERSION, UPDATE_NOTES } from '../../version';
+import { APP_BUILD_TIME, APP_VERSION } from '../../version';
 import { computed } from 'vue';
 
 const search = useSearchStore();
 const player = usePlayerStore();
 const ui = useUIStore();
-const pet = usePetStore();
 const stats = useStatsStore();
 
 const maxWeeklyMinutes = computed(() =>
@@ -301,11 +228,6 @@ function toggleSource(sourceId: string, enabled: boolean) {
   const enabledCount = search.enabledSources.length;
   if (!enabled && enabledCount <= 1) return;
   search.setSourceEnabled(sourceId, enabled);
-}
-
-function togglePlace(stickerId: StickerId) {
-  if (pet.placingStickerId === stickerId) pet.cancelPlacing();
-  else pet.startPlacing(stickerId);
 }
 
 function clearSearchHistory() {
@@ -388,53 +310,6 @@ function resetPwaPrompt() {
   flex-wrap: wrap;
   gap: 8px;
   margin: 6px 0 12px;
-}
-
-.pet-pick-row,
-.sticker-pick-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 6px 0 10px;
-}
-
-.pet-pick,
-.sticker-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 6px;
-  border: 1px var(--stroke-style-decor) var(--border);
-  border-radius: var(--ui-radius-sm);
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.pet-pick:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.pet-pick:hover:not(:disabled),
-.sticker-pick:hover {
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-.pet-pick.active,
-.sticker-pick.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.pet-actions {
-  margin-top: 4px;
 }
 
 .settings-scroll {
@@ -618,15 +493,6 @@ function resetPwaPrompt() {
   font-family: var(--ui-font);
   color: var(--faint);
   font-size: 13px;
-}
-
-.update-notes {
-  margin: 12px 0 0;
-  padding-left: 18px;
-  color: var(--ink-soft);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  line-height: 1.7;
 }
 
 @media (max-width: 768px) {

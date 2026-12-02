@@ -112,80 +112,6 @@
     </div>
 
     <div v-else class="discover-empty">
-      <!-- 每日推荐 -->
-      <section class="daily-section">
-        <div class="daily-head">
-          <div class="daily-head-copy">
-            <span class="daily-eyebrow">MOYUN / DAILY PICKS</span>
-            <h2 class="daily-title">
-              每日推荐
-              <span v-if="dailyDateLabel" class="daily-date">{{ dailyDateLabel }}</span>
-            </h2>
-            <p class="daily-subtitle">{{ dailySubtitle }}</p>
-          </div>
-          <div class="daily-actions">
-            <button
-              type="button"
-              class="daily-refresh"
-              :disabled="daily.loading"
-              title="换一批推荐"
-              @click="refreshDaily"
-            >
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-                stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M13.5 5.5A5.5 5.5 0 0 0 3.2 4.2L2 5.5" />
-                <path d="M2.5 10.5A5.5 5.5 0 0 0 12.8 11.8L14 10.5" />
-                <path d="M2 2.5v3h3" />
-                <path d="M14 13.5v-3h-3" />
-              </svg>
-              <span>换一批</span>
-            </button>
-            <button
-              type="button"
-              class="daily-play-all"
-              :disabled="daily.songs.length === 0"
-              @click="playAllDaily"
-            >
-              <SketchIcon name="play" :size="13" />
-              <span>播放全部</span>
-            </button>
-          </div>
-        </div>
-
-        <div v-if="daily.loading" class="daily-loading">
-          <div class="spinner"></div>
-          <span>正在为你挑选今天的歌…</span>
-        </div>
-        <div v-else-if="daily.error" class="daily-error">
-          <span>{{ daily.error }}</span>
-          <button type="button" class="btn-action" @click="loadDaily">重试</button>
-        </div>
-        <div v-else-if="daily.songs.length === 0 && !daily.date" class="daily-empty">
-          <span>基于你的听歌口味每天生成一批，点击才会请求搜索接口</span>
-          <button type="button" class="btn-action" @click="loadDaily">生成今日推荐</button>
-        </div>
-        <div v-else-if="daily.songs.length === 0" class="daily-error">
-          <span>暂时没能生成推荐，点「换一批」再试试</span>
-        </div>
-        <div v-else class="daily-list">
-          <SongRow
-            v-for="(track, i) in daily.songs"
-            :key="`${track.sourceId}-${track.id}`"
-            :song="track"
-            :index="i"
-            :subtitle="`${track.artist} · ${sourceName(track.sourceId)}`"
-            :current="isCurrent(track)"
-            :playing="player.isPlaying"
-            :loading="player.loading"
-            :favorite="player.isFavorite(track)"
-            @play="playDaily"
-            @toggle-favorite="player.toggleFavorite"
-            @toggle-play="player.togglePlay()"
-            @add-to-playlist="playlists.openAddToPlaylist"
-          />
-        </div>
-      </section>
-
       <section class="listening-hero">
         <div class="listening-hero-copy">
           <span class="listening-eyebrow">MOYUN / LISTENING MOOD</span>
@@ -242,8 +168,6 @@ import { isSameSong } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
 import { useSearchStore } from '../../stores/search';
-import { useStatsStore } from '../../stores/stats';
-import { useDailyRecommendStore } from '../../stores/dailyRecommend';
 import { useUIStore } from '../../stores/ui';
 import { HOT_KEYWORD_GROUPS } from '../../constants/hotKeywords';
 import { LISTENING_MOODS } from '../../core/theme';
@@ -251,10 +175,8 @@ import { LISTENING_MOODS } from '../../core/theme';
 const player = usePlayerStore();
 const playlists = usePlaylistStore();
 const search = useSearchStore();
-const stats = useStatsStore();
-const daily = useDailyRecommendStore();
 const ui = useUIStore();
-const { playFromList, playAll } = useAudio();
+const { playFromList } = useAudio();
 const activeMood = computed(
   () => LISTENING_MOODS.find((mood) => mood.theme === ui.theme) || LISTENING_MOODS[0],
 );
@@ -418,37 +340,8 @@ async function searchHot(kw: string) {
   await search.searchSongs(keyword, source);
 }
 
-/* ========== 每日推荐 ========== */
-const dailyContext = () => ({ player, search, stats });
-const dailyDateLabel = computed(() => {
-  if (!daily.date) return '';
-  const [y, m, d] = daily.date.split('-').map(Number);
-  const weekday = ['日', '一', '二', '三', '四', '五', '六'][new Date(y, m - 1, d).getDay()];
-  return `${m}月${d}日 · 周${weekday}`;
-});
-const dailySubtitle = computed(() =>
-  daily.source === 'taste'
-    ? '根据你的听歌口味，为你挑选了这些歌'
-    : '今天听点什么？为你挑选的热门好歌',
-);
-
-function loadDaily() {
-  void daily.load(dailyContext());
-}
-function refreshDaily() {
-  void daily.refresh(dailyContext());
-}
-function playDaily(track: Song) {
-  playFromList(daily.songs, track, { autoSkipOnFail: false });
-}
-function playAllDaily() {
-  playAll(daily.songs);
-}
-
 onMounted(() => {
   if (search.sources.length === 0) search.loadSources();
-  // 只从本地缓存恢复今日推荐；生成请求由用户点击触发，避免进页即消耗 GD 配额
-  daily.restore();
 });
 </script>
 
@@ -578,127 +471,6 @@ onMounted(() => {
   overflow-y: auto;
 }
 
-/* ===== 每日推荐 ===== */
-.daily-section {
-  width: min(820px, 100%);
-  margin-bottom: 14px;
-  display: flex;
-  flex-direction: column;
-  border: var(--stroke-soft);
-  border-left: var(--stroke-rail);
-  border-radius: 8px;
-  background: linear-gradient(120deg, var(--surface-strong), var(--surface));
-  animation: slideUp 0.4s ease both;
-  overflow: hidden;
-}
-
-.daily-head {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px 12px;
-  border-bottom: 1px var(--stroke-style-decor) color-mix(in srgb, var(--line-soft) 60%, transparent);
-}
-
-.daily-eyebrow {
-  color: var(--accent);
-  font-family: var(--ui-font);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-}
-
-.daily-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 3px 0 2px;
-  color: var(--ink);
-  font-family: var(--ui-display);
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.daily-date {
-  font-family: var(--ui-font);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-}
-
-.daily-subtitle {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.daily-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.daily-refresh,
-.daily-play-all {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-family: var(--ui-font);
-  font-size: 12px;
-  cursor: pointer;
-  border-radius: 999px;
-  padding: 6px 12px;
-  white-space: nowrap;
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease, color 0.2s ease;
-}
-
-.daily-refresh {
-  color: var(--ink-soft);
-  border: 1px var(--stroke-style-decor) var(--border);
-  background: var(--surface);
-}
-
-.daily-play-all {
-  color: var(--paper-bg);
-  border: var(--stroke-focus);
-  background: var(--accent);
-}
-
-.daily-refresh:hover:not(:disabled),
-.daily-play-all:hover:not(:disabled) {
-  transform: translateY(-1px);
-}
-
-.daily-refresh:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-.daily-actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.daily-loading,
-.daily-error,
-.daily-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 36px 16px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.daily-list {
-  max-height: 340px;
-  overflow-y: auto;
-  padding: 4px 0;
-}
-
 .listening-hero {
   position: relative;
   display: grid;
@@ -776,10 +548,6 @@ onMounted(() => {
   .listening-hero { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
   .listening-hero h1 { font-size: 21px; }
   .mood-quick-pick { align-items: flex-start; flex-direction: column; }
-  .daily-head { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
-  .daily-title { font-size: 20px; }
-  .daily-actions { justify-content: flex-end; }
-  .daily-list { max-height: 300px; }
 }
 
 .hot-group {

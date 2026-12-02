@@ -45,5 +45,3 @@ export const HOT_KEYWORD_GROUPS = [
     ],
   },
 ] as const;
-
-export const HOT_KEYWORDS = HOT_KEYWORD_GROUPS.flatMap((group) => group.keywords);

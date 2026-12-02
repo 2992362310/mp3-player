@@ -69,9 +69,6 @@
       <PlayerBar />
     </div>
 
-    <StickerLayer />
-    <DeskPet />
-    <DesktopLyricsOverlay />
     <AddToPlaylistModal />
   </div>
 </template>
@@ -96,9 +93,6 @@ import PlayerBar from './components/PlayerBar.vue';
 import LyricPanel from './components/LyricPanel.vue';
 import AddToPlaylistModal from './components/AddToPlaylistModal.vue';
 import PwaInstallBanner from './components/PwaInstallBanner.vue';
-import DeskPet from './components/DeskPet.vue';
-import StickerLayer from './components/StickerLayer.vue';
-import DesktopLyricsOverlay from './components/DesktopLyricsOverlay.vue';
 import DiscoverSection from './components/sections/DiscoverSection.vue';
 import LocalSection from './components/sections/LocalSection.vue';
 import FavoritesSection from './components/sections/FavoritesSection.vue';
