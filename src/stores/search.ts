@@ -60,6 +60,18 @@ function quickSearchKey(keyword: string, sourceId: string) {
   return `${sourceId || 'all'}::${keyword.trim().toLowerCase()}`;
 }
 
+/** 快捷搜索缓存时效：超过后直接重新搜索，避免陈旧结果导致播放失败 */
+const QUICK_SEARCH_TTL = 10 * 60 * 1000;
+
+function isQuickSearchFresh(item: QuickSearchCacheItem | undefined): item is QuickSearchCacheItem {
+  return Boolean(
+    item &&
+    item.results.length > 0 &&
+    typeof item.updatedAt === 'number' &&
+    Date.now() - item.updatedAt < QUICK_SEARCH_TTL,
+  );
+}
+
 export const useSearchStore = defineStore('search', () => {
   const keyword = ref('');
   const results = ref<Song[]>([]);
@@ -204,6 +216,13 @@ export const useSearchStore = defineStore('search', () => {
   }
 
   function persistQuickSearchCache() {
+    // 顺带清掉过期条目，避免 localStorage 里堆积陈旧搜索结果
+    const fresh = Object.fromEntries(
+      Object.entries(quickSearchCache.value).filter(([, item]) => isQuickSearchFresh(item)),
+    );
+    if (Object.keys(fresh).length !== Object.keys(quickSearchCache.value).length) {
+      quickSearchCache.value = fresh;
+    }
     storage.set('quickSearchCache', quickSearchCache.value);
   }
 
@@ -248,7 +267,14 @@ export const useSearchStore = defineStore('search', () => {
 
     const key = quickSearchKey(keywordTrimmed, sourceId);
     const cached = quickSearchCache.value[key];
-    if (!cached || !cached.results.length) return false;
+    if (!isQuickSearchFresh(cached)) {
+      // 过期缓存直接丢弃，走真实搜索
+      if (cached) {
+        delete quickSearchCache.value[key];
+        persistQuickSearchCache();
+      }
+      return false;
+    }
 
     searchAbort?.abort();
     searchGen += 1;

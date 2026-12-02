@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
 .player-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(80px + env(safe-area-inset-bottom, 0px) + 8px);
+  bottom: calc(var(--player-h) + env(safe-area-inset-bottom, 0px) + 8px);
   transform: translateX(-50%);
   z-index: 1600;
   display: flex;
@@ -275,13 +275,13 @@ onBeforeUnmount(() => {
 
 @media (max-width: 768px) {
   .player-toast {
-    bottom: calc(82px + 24px + env(safe-area-inset-bottom, 0px) + 8px);
+    bottom: calc(var(--player-h) + 2px + 24px + env(safe-area-inset-bottom, 0px) + 8px);
   }
 }
 
 @media (max-width: 420px) {
   .player-toast {
-    bottom: calc(80px + 28px + env(safe-area-inset-bottom, 0px) + 8px);
+    bottom: calc(var(--player-h) + 28px + env(safe-area-inset-bottom, 0px) + 8px);
   }
 }
 
@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
 
 .sleep-popover {
   position: fixed;
-  bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--player-h) + 10px + env(safe-area-inset-bottom, 0px));
   right: 16px;
   z-index: 1510;
   width: 232px;

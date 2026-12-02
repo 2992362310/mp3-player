@@ -33,7 +33,7 @@
           <button
             type="button"
             class="discover-reset-btn"
-            title="返回推荐歌手"
+            title="清空搜索"
             @click="backToDiscover"
           >
             <svg
@@ -52,17 +52,17 @@
               <path d="M6 4.5L2.5 8L6 11.5" />
               <path d="M9.5 4.5h2a2 2 0 0 1 2 2v3" />
             </svg>
-            <span class="discover-reset-text">推荐歌手</span>
+            <span class="discover-reset-text">清空搜索</span>
           </button>
         </div>
 
         <div class="results-scroll main-scroll">
           <div v-if="search.results.length === 0" class="filter-empty search-empty-tip">
             <p>未找到「{{ search.keyword }}」相关歌曲</p>
-            <p class="search-empty-sub">试试换个关键词、切换顶部音源，或返回推荐歌手继续探索</p>
+            <p class="search-empty-sub">试试换个关键词，或切换顶部音源再搜</p>
             <div class="search-empty-actions">
               <button type="button" class="btn-action" @click="retrySearch">再搜一次</button>
-              <button type="button" class="discover-reset-btn" @click="backToDiscover">推荐歌手</button>
+              <button type="button" class="discover-reset-btn" @click="backToDiscover">清空搜索</button>
             </div>
           </div>
 
@@ -110,37 +110,6 @@
         ></div>
       </template>
     </div>
-
-    <div v-else class="discover-empty">
-      <section class="listening-hero">
-        <div class="listening-hero-copy">
-          <span class="listening-eyebrow">MOYUN / LISTENING MOOD</span>
-          <h1>今天，想怎么听歌？</h1>
-          <p>挑一个热词开始，或在上方搜索你想听的歌</p>
-        </div>
-      </section>
-      <div class="hot-groups">
-        <section
-          v-for="group in HOT_KEYWORD_GROUPS"
-          :key="group.key"
-          class="hot-group"
-        >
-          <h3 class="hot-group-title">{{ group.label }}</h3>
-          <div class="hot-chips" role="list">
-            <button
-              v-for="kw in group.keywords"
-              :key="kw"
-              type="button"
-              class="hot-chip"
-              role="listitem"
-              @click="void searchHot(kw)"
-            >
-              {{ kw }}
-            </button>
-          </div>
-        </section>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -155,7 +124,6 @@ import { isSameSong } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
 import { useSearchStore } from '../../stores/search';
-import { HOT_KEYWORD_GROUPS } from '../../constants/hotKeywords';
 
 const player = usePlayerStore();
 const playlists = usePlaylistStore();
@@ -310,17 +278,6 @@ async function retrySearch() {
   await search.searchSongs(kw, search.currentSource, { force: true });
 }
 
-async function searchHot(kw: string) {
-  const keyword = kw.trim();
-  if (!keyword) return;
-
-  if (!search.sources.length) search.loadSources();
-  const source = search.currentSource || search.enabledSources[0]?.id || 'netease';
-  search.addSearchHistory(keyword, source);
-  if (search.restoreQuickSearch(keyword, source)) return;
-  await search.searchSongs(keyword, source);
-}
-
 onMounted(() => {
   if (search.sources.length === 0) search.loadSources();
 });
@@ -436,145 +393,5 @@ onMounted(() => {
   gap: 8px;
   justify-content: center;
   align-items: center;
-}
-
-.discover-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 0;
-  color: var(--muted);
-  font-family: var(--ui-font);
-  padding: 8px 12px 16px;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
-
-.listening-hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 0.9fr);
-  align-items: end;
-  gap: 20px;
-  width: min(820px, 100%);
-  padding: 18px 20px;
-  border: var(--stroke-soft);
-  border-left: var(--stroke-rail);
-  border-radius: 8px;
-  background: linear-gradient(115deg, var(--surface-strong), var(--surface));
-  animation: slideUp 0.45s ease both;
-}
-
-.listening-eyebrow {
-  color: var(--accent);
-  font-family: var(--ui-font);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-}
-
-.listening-hero h1 {
-  margin: 5px 0 3px;
-  color: var(--ink);
-  font-family: var(--ui-display);
-  font-size: 24px;
-  font-weight: 600;
-}
-
-.listening-hero p { color: var(--muted); font-size: 13px; }
-
-.hot-chips {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 10px;
-  width: 100%;
-}
-
-.hot-groups {
-  width: min(820px, 100%);
-  margin-top: 2px;
-  display: grid;
-  gap: 12px;
-}
-
-@media (max-width: 620px) {
-  .listening-hero { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
-  .listening-hero h1 { font-size: 21px; }
-}
-
-.hot-group {
-  display: grid;
-  gap: 10px;
-  padding: 10px 12px 12px;
-  border: 1px var(--stroke-style-decor) var(--border-soft);
-  border-radius: 12px;
-  background: var(--bg-subtle);
-}
-
-.hot-group-title {
-  font-size: 16px;
-  color: var(--faint);
-  font-family: var(--ui-font);
-  letter-spacing: 0.12em;
-  text-align: center;
-}
-
-.hot-chip {
-  border: 1px var(--stroke-style-decor) var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink-soft);
-  font-family: var(--ui-font);
-  font-size: 16px;
-  line-height: 1;
-  padding: 9px 12px;
-  min-height: 40px;
-  width: 100%;
-  cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-}
-
-.hot-chip:hover {
-  background: var(--hover);
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-@media (max-width: 1080px) {
-  .hot-groups {
-    width: min(720px, 100%);
-  }
-}
-
-@media (max-width: 768px) {
-  .discover-empty {
-    padding: 8px 10px 12px;
-  }
-
-  .hot-groups {
-    gap: 8px;
-    margin-top: 6px;
-  }
-
-  .hot-group-title {
-    font-size: 14px;
-    letter-spacing: 0.1em;
-  }
-
-  .hot-chips {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .hot-chip {
-    font-size: 14px;
-    min-height: 36px;
-    padding: 7px 10px;
-  }
 }
 </style>

@@ -3,8 +3,8 @@
   border-top: 1px var(--stroke-style-decor) color-mix(in srgb, var(--line-soft) 70%, transparent);
   z-index: 1000;
   flex-shrink: 0;
-  /* 高度固定 80px（含刘海安全区），与固定定位偏移配合 */
-  height: calc(80px + env(safe-area-inset-bottom, 0px));
+  /* 高度固定 --player-h（含刘海安全区），与固定定位偏移配合 */
+  height: calc(var(--player-h) + env(safe-area-inset-bottom, 0px));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
   align-items: stretch;

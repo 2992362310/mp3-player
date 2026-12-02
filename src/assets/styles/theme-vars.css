@@ -88,6 +88,11 @@ html[data-theme='maruko'] {
   --bg-subtle: color-mix(in srgb, var(--surface) 78%, transparent);
 }
 
+/* 播放栏高度：各浮层偏移统一引用，调近距离只需改这里 */
+:root {
+  --player-h: 64px;
+}
+
 /* 手绘圆角令牌：四角不等，随「圆角」设置缩放 */
 :root {
   --radius-card: 8px 14px 6px 12px;
