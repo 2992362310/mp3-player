@@ -20,7 +20,6 @@ export const useUIStore = defineStore('ui', () => {
   );
   const guideDismissed = ref(storage.get<boolean>('guideDismissed', false));
   const showOnboarding = ref(!guideDismissed.value);
-  const keepScreenOn = ref(storage.get<boolean>('keepScreenOn', false));
   const backgroundUrl = ref(storage.get<string>('globalBackgroundUrl', ''));
   const backgroundOpacity = ref(storage.get<number>('globalBackgroundOpacity', 0.28));
 
@@ -42,10 +41,8 @@ export const useUIStore = defineStore('ui', () => {
   function setTheme(nextTheme: AppTheme) {
     theme.value = nextTheme;
     storage.set('appTheme', nextTheme);
-    // 切换预设时带上该预设的默认风格，但保留用户自选强调色
-    const next = defaultsForTheme(nextTheme);
-    next.accent = customize.value.accent;
-    customize.value = next;
+    // 切换预设时带上该预设的默认风格
+    customize.value = defaultsForTheme(nextTheme);
     persistCustomize();
   }
 
@@ -57,11 +54,6 @@ export const useUIStore = defineStore('ui', () => {
   function resetCustomize() {
     customize.value = defaultsForTheme(theme.value);
     persistCustomize();
-  }
-
-  function setKeepScreenOn(next: boolean) {
-    keepScreenOn.value = next;
-    storage.set('keepScreenOn', next);
   }
 
   function setBackgroundUrl(next: string) {
@@ -89,7 +81,6 @@ export const useUIStore = defineStore('ui', () => {
     theme,
     customize,
     showOnboarding,
-    keepScreenOn,
     backgroundUrl,
     backgroundOpacity,
     toggleLyricPanel,
@@ -97,7 +88,6 @@ export const useUIStore = defineStore('ui', () => {
     setTheme,
     patchCustomize,
     resetCustomize,
-    setKeepScreenOn,
     setBackgroundUrl,
     setBackgroundOpacity,
     closeOnboarding,

@@ -1033,22 +1033,6 @@
   margin: 6px 0 12px;
 }
 
-.about-brand {
-  font-family: var(--ui-display);
-  color: var(--ink);
-  font-size: 20px;
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.about-desc {
-  font-family: var(--ui-display);
-  color: var(--muted);
-  font-size: 16px;
-}
-
 .discover-empty {
   text-align: center;
   padding: 60px 20px;

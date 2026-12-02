@@ -3,22 +3,14 @@ import vue from "@vitejs/plugin-vue";
 import { VitePWA } from "vite-plugin-pwa";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
-import { readFileSync } from "fs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const isGithubActions = process.env.GITHUB_ACTIONS === "true";
 const repoName = process.env.GITHUB_REPOSITORY?.split("/")[1] ?? "";
 const base = isGithubActions && repoName ? `/${repoName}/` : "/";
-const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf-8")) as {
-  version: string;
-};
 
 export default defineConfig({
   base,
-  define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
-    __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString().slice(0, 10)),
-  },
   plugins: [
     vue(),
     VitePWA({

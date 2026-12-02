@@ -52,21 +52,6 @@ html[data-theme='maruko'][data-ui-font='sans'] {
   --ui-display: "ZCOOL KuaiLe", "Nunito", "Noto Sans SC", sans-serif;
 }
 
-html[data-theme='matrix'][data-ui-font='mono'] {
-  --ui-font: "Courier New", "Lucida Console", "Consolas", monospace;
-  --ui-display: "Courier New", "Lucida Console", "Consolas", monospace;
-}
-
-html[data-theme='cyberpunk'][data-ui-font='sans'] {
-  --ui-font: "Rajdhani", "Noto Sans SC", sans-serif;
-  --ui-display: "Rajdhani", "Noto Sans SC", sans-serif;
-}
-
-html[data-theme='cyberpunk'][data-ui-font='mono'] {
-  --ui-font: "Share Tech Mono", "Courier New", monospace;
-  --ui-display: "Share Tech Mono", "Courier New", monospace;
-}
-
 html[data-ui-radius='sharp'] {
   --ui-radius: 6px;
   --ui-radius-sm: 4px;
@@ -110,7 +95,7 @@ html[data-ui-style='minimal'] {
   --ui-card-shadow: none;
 }
 
-html[data-ui-style='minimal']:not([data-theme='matrix']):not([data-theme='cyberpunk']):not([data-theme='ink']) {
+html[data-ui-style='minimal'] {
   --surface: color-mix(in srgb, var(--paper-bg) 40%, transparent);
   --surface-strong: color-mix(in srgb, var(--paper-bg) 62%, transparent);
 }
@@ -149,9 +134,6 @@ html[data-ui-font] body {
 html[data-ui-font] .top-nav .nav-left .logo,
 html[data-ui-font] .content-header h1,
 html[data-ui-font] .content-section h2,
-html[data-ui-font] .about-brand,
-html[data-ui-font] .library-brand,
-html[data-ui-font] .library-tagline,
 html[data-ui-font] .library-nav-btn,
 html[data-ui-font] .recent-chip,
 html[data-ui-font] .playlist-item .song-title,

@@ -162,30 +162,10 @@
       <path d="M10.2 11.4L11.2 10.6L12.2 11.4" />
     </template>
 
-    <!-- sun -->
-    <template v-else-if="name === 'sun'">
-      <circle cx="12" cy="12" r="4.2" />
-      <path d="M12 2.8V5.2M12 18.8V21.2M21.2 12H18.8M5.2 12H2.8M18.4 5.6L16.8 7.2M7.2 16.8L5.6 18.4M18.4 18.4L16.8 16.8M7.2 7.2L5.6 5.6" />
-    </template>
-
-    <!-- moon -->
-    <template v-else-if="name === 'moon'">
-      <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z" />
-    </template>
-
     <!-- clock：睡眠定时 -->
     <template v-else-if="name === 'clock'">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7V12L15.5 14" />
-    </template>
-
-    <!-- queue：播放队列 -->
-    <template v-else-if="name === 'queue'">
-      <path d="M4 6.5H16" />
-      <path d="M4 11H16" />
-      <path d="M4 15.5H12" />
-      <path d="M17.5 13.5L21 16L17.5 18.5Z" fill="currentColor" stroke="none" />
-      <path d="M21 16H15" />
     </template>
 
     <!-- download -->
@@ -240,10 +220,7 @@ export type SketchIconName =
   | 'mode-random'
   | 'mode-loop'
   | 'mode-single'
-  | 'sun'
-  | 'moon'
   | 'clock'
-  | 'queue'
   | 'download'
   | 'upload'
   | 'trash'

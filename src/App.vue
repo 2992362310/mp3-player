@@ -33,13 +33,6 @@
       </div>
       <div class="nav-right">
         <button
-          class="nav-icon-btn"
-          :title="isDarkTheme ? '切换到亮色主题' : '切换到暗色主题'"
-          @click="toggleDarkMode"
-        >
-          <SketchIcon :name="isDarkTheme ? 'sun' : 'moon'" :size="20" />
-        </button>
-        <button
           v-for="section in sections"
           :key="section.id"
           :class="['nav-icon-btn', activeSection === section.id ? 'active' : '']"
@@ -75,18 +68,14 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed, provide } from 'vue';
-import { storeToRefs } from 'pinia';
 import { useSearchStore } from './stores/search';
-import { usePlayerStore } from './stores/player';
 import { useUIStore } from './stores/ui';
 import { useLocalStore } from './stores/local';
 import { useKeyboard } from './composables/useKeyboard';
 import { useMediaSession } from './composables/useMediaSession';
-import { useWakeLock } from './composables/useWakeLock';
 import { useAudio } from './composables/useAudio';
 import SketchIcon from './components/icons/SketchIcon.vue';
 import type { SketchIconName } from './components/icons/SketchIcon.vue';
-import { THEME_PRESETS, type AppTheme } from './core/theme';
 
 import SearchBar from './components/SearchBar.vue';
 import PlayerBar from './components/PlayerBar.vue';
@@ -108,11 +97,8 @@ interface Section {
 
 /* ========== 状态 ========== */
 const search = useSearchStore();
-const player = usePlayerStore();
 const ui = useUIStore();
 const local = useLocalStore();
-const { keepScreenOn } = storeToRefs(ui);
-const { isPlaying } = storeToRefs(player);
 const { restoreLastSession } = useAudio();
 const activeSection = ref<SectionId>('discover');
 
@@ -123,22 +109,6 @@ const sections = computed<Section[]>(() => [
   { id: 'settings', label: '设置', iconId: 'settings' },
 ]);
 
-const keepAwakeActive = computed(() => isPlaying.value && keepScreenOn.value);
-
-const DARK_THEMES: AppTheme[] = ['ink', 'matrix', 'cyberpunk'];
-const isDarkTheme = computed(() => DARK_THEMES.includes(ui.theme));
-
-function toggleDarkMode() {
-  const presets = THEME_PRESETS;
-  if (isDarkTheme.value) {
-    const light = presets.find((p) => !DARK_THEMES.includes(p.id));
-    if (light) ui.setTheme(light.id);
-  } else {
-    const dark = presets.find((p) => DARK_THEMES.includes(p.id));
-    if (dark) ui.setTheme(dark.id);
-  }
-}
-
 provide('goDiscover', () => {
   activeSection.value = 'discover';
 });
@@ -146,7 +116,6 @@ provide('goDiscover', () => {
 /* ========== 初始化 ========== */
 useKeyboard();
 useMediaSession();
-useWakeLock(keepAwakeActive);
 search.loadSources();
 
 onMounted(async () => {

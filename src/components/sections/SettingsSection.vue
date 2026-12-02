@@ -65,29 +65,6 @@
         </section>
 
         <section class="settings-section">
-          <h2>显示与省电</h2>
-          <div class="sketch-card">
-            <label class="source-item">
-              <span>播放时不自动息屏</span>
-              <input
-                class="source-toggle"
-                type="checkbox"
-                :checked="ui.keepScreenOn"
-                :disabled="!wakeLockSupported"
-                @change="ui.setKeepScreenOn(($event.target as HTMLInputElement).checked)"
-              />
-            </label>
-            <p class="setting-hint">
-              {{
-                wakeLockSupported
-                  ? '开启后，页面在前台时会尽量保持屏幕常亮（适合手机听歌）。'
-                  : '当前浏览器不支持屏幕常亮，请用系统设置关闭自动锁屏。'
-              }}
-            </p>
-          </div>
-        </section>
-
-        <section class="settings-section">
           <h2>快捷键</h2>
           <div class="sketch-card">
             <ul class="shortcut-list">
@@ -177,32 +154,18 @@
             <p v-if="stats.totalPlays === 0" class="setting-hint">还没有播放记录，听几首歌后这里就会有数据啦。</p>
           </div>
         </section>
-
-        <section class="settings-section">
-          <h2>关于</h2>
-          <div class="sketch-card">
-            <div class="about-brand">
-              <SketchIcon name="music" :size="24" />
-              <span>墨韵 MoYun</span>
-            </div>
-            <p class="about-desc">一个手绘风格的多音源在线音乐播放器</p>
-            <p class="about-version">版本 {{ APP_VERSION }} · 构建 {{ APP_BUILD_TIME }}</p>
-          </div>
-        </section>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import SketchIcon from '../icons/SketchIcon.vue';
 import ThemeCustomizer from '../ThemeCustomizer.vue';
 import { useSearchStore } from '../../stores/search';
 import { usePlayerStore, type AudioQuality } from '../../stores/player';
 import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
 import storage from '../../core/storage';
-import { APP_BUILD_TIME, APP_VERSION } from '../../version';
 import { computed } from 'vue';
 
 const search = useSearchStore();
@@ -213,9 +176,6 @@ const stats = useStatsStore();
 const maxWeeklyMinutes = computed(() =>
   Math.max(1, ...stats.weeklyChart.map((d) => d.minutes)),
 );
-
-const wakeLockSupported =
-  typeof navigator !== 'undefined' && 'wakeLock' in navigator;
 
 const qualities: Array<{ id: AudioQuality; label: string }> = [
   { id: 'high', label: '高品质 320k' },
@@ -486,13 +446,6 @@ function resetPwaPrompt() {
   .stats-overview {
     grid-template-columns: repeat(2, 1fr);
   }
-}
-
-.about-version {
-  margin: 10px 0 0;
-  font-family: var(--ui-font);
-  color: var(--faint);
-  font-size: 13px;
 }
 
 @media (max-width: 768px) {

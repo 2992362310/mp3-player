@@ -116,16 +116,6 @@
               </div>
             </Teleport>
           </div>
-          <!-- 播放队列 -->
-          <button
-            @click="toggleQueuePanel"
-            class="sketch-icon"
-            :class="{ active: showQueuePanel }"
-            title="播放队列 (Q)"
-           
-          >
-            <SketchIcon name="queue" :size="17" />
-          </button>
         </div>
       </div>
 
@@ -152,41 +142,6 @@
         <button type="button" class="player-toast-close" @click="player.clearError()" aria-label="关闭">×</button>
       </div>
     </Teleport>
-
-    <!-- 播放队列面板 -->
-    <Teleport to="body">
-      <div v-if="showQueuePanel" class="queue-overlay" @click.self="showQueuePanel = false">
-        <div class="queue-panel">
-          <div class="queue-header">
-            <h3>播放队列 <em>{{ player.queue.length }} 首</em></h3>
-            <div class="queue-header-actions">
-              <button v-if="player.queue.length > 0" class="btn-action btn-action-sm" @click="clearQueue">清空</button>
-              <button class="queue-close-btn" @click="showQueuePanel = false">
-                <SketchIcon name="x" :size="16" />
-              </button>
-            </div>
-          </div>
-          <div class="queue-list main-scroll">
-            <div v-if="player.queue.length === 0" class="queue-empty">队列是空的</div>
-            <div
-              v-for="(song, idx) in player.queue"
-              :key="`${song.sourceId}-${song.id}`"
-              :class="['queue-item', idx === player.currentIndex ? 'current' : '']"
-              @click="playQueueItem(idx)"
-            >
-              <span class="queue-item-index">{{ idx === player.currentIndex ? '♪' : idx + 1 }}</span>
-              <div class="queue-item-info">
-                <div class="queue-item-title">{{ song.title }}</div>
-                <div class="queue-item-artist">{{ song.artist }}</div>
-              </div>
-              <button class="queue-item-remove" title="移出队列" @click.stop="removeFromQueue(idx)">
-                <SketchIcon name="x" :size="13" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </footer>
 </template>
 
@@ -202,13 +157,12 @@ import type { SketchIconName } from './icons/SketchIcon.vue';
 const player = usePlayerStore();
 const ui = useUIStore();
 const sleepTimer = useSleepTimerStore();
-const { playNext, playPrevious, seekTo, playAtIndex } = useAudio();
+const { playNext, playPrevious, seekTo } = useAudio();
 
 const progressEl = ref<HTMLElement | null>(null);
 const isDragging = ref(false);
 const dragProgress = ref(0);
 const showSleepMenu = ref(false);
-const showQueuePanel = ref(false);
 
 const displayProgress = computed(() =>
   isDragging.value ? dragProgress.value : player.progress,
@@ -234,28 +188,6 @@ watch(() => sleepTimer.active, (val) => {
 function startSleep(minutes: number) {
   sleepTimer.start(minutes);
   showSleepMenu.value = false;
-}
-
-function toggleQueuePanel() {
-  showQueuePanel.value = !showQueuePanel.value;
-}
-
-function playQueueItem(idx: number) {
-  playAtIndex(idx);
-}
-
-function removeFromQueue(idx: number) {
-  const q = [...player.queue];
-  q.splice(idx, 1);
-  player.setQueue(q);
-  if (idx < player.currentIndex) {
-    player.currentIndex = player.currentIndex - 1;
-  }
-}
-
-function clearQueue() {
-  player.setQueue([]);
-  player.currentIndex = -1;
 }
 
 let errorTimer: ReturnType<typeof setTimeout> | null = null;
@@ -504,167 +436,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-/* ===== 播放队列面板 ===== */
-.queue-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1500;
-  background: rgba(0, 0, 0, 0.28);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.queue-panel {
-  width: min(360px, 88vw);
-  height: 100%;
-  background: var(--paper-bg);
-  border-left: 2px var(--stroke-style-decor) var(--border);
-  box-shadow: -3px 0 0 var(--shadow-ink);
-  display: flex;
-  flex-direction: column;
-  animation: queueSlideIn 0.22s ease-out;
-}
-
-@keyframes queueSlideIn {
-  from { transform: translateX(30px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
-
-.queue-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px;
-  border-bottom: 2px var(--stroke-style-decor) var(--line-soft);
-  flex-shrink: 0;
-}
-
-.queue-header h3 {
-  margin: 0;
-  font-family: var(--ui-font);
-  font-size: 17px;
-  color: var(--ink);
-}
-
-.queue-header h3 em {
-  font-style: normal;
-  font-size: 12px;
-  color: var(--muted);
-  margin-left: 6px;
-}
-
-.queue-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.queue-close-btn {
-  background: none;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 4px;
-  display: flex;
-  border-radius: 6px;
-}
-
-.queue-close-btn:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.queue-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px 0;
-}
-
-.queue-empty {
-  text-align: center;
-  padding: 48px 16px;
-  color: var(--muted);
-  font-family: var(--ui-font);
-  font-size: 14px;
-}
-
-.queue-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 16px;
-  border-left: var(--stroke-rail-idle);
-  border-bottom: 1px var(--stroke-style-decor) var(--line-soft);
-  cursor: pointer;
-  transition: background 0.12s;
-}
-
-.queue-item:hover {
-  background: var(--hover);
-}
-
-.queue-item.current {
-  background: var(--accent-soft);
-  border-left-color: var(--accent);
-}
-
-.queue-item-index {
-  width: 22px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--muted);
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.queue-item.current .queue-item-index {
-  color: var(--accent);
-  font-size: 15px;
-}
-
-.queue-item-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.queue-item-title {
-  font-family: var(--ui-font);
-  font-size: 13px;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.queue-item-artist {
-  font-family: var(--ui-font);
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.queue-item-remove {
-  background: none;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 4px;
-  display: flex;
-  border-radius: 4px;
-  opacity: 0;
-  transition: opacity 0.15s, color 0.15s;
-}
-
-.queue-item:hover .queue-item-remove {
-  opacity: 1;
-}
-
-.queue-item-remove:hover {
-  color: var(--accent);
-}
 
 .btn-action-sm {
   padding: 4px 10px;
