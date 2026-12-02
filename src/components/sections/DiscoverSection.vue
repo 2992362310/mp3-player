@@ -160,6 +160,10 @@
           <span>{{ daily.error }}</span>
           <button type="button" class="btn-action" @click="loadDaily">重试</button>
         </div>
+        <div v-else-if="daily.songs.length === 0 && !daily.date" class="daily-empty">
+          <span>基于你的听歌口味每天生成一批，点击才会请求搜索接口</span>
+          <button type="button" class="btn-action" @click="loadDaily">生成今日推荐</button>
+        </div>
         <div v-else-if="daily.songs.length === 0" class="daily-error">
           <span>暂时没能生成推荐，点「换一批」再试试</span>
         </div>
@@ -442,9 +446,9 @@ function playAllDaily() {
 }
 
 onMounted(() => {
-  // 音源就绪后再生成每日推荐，避免拿到空列表
   if (search.sources.length === 0) search.loadSources();
-  loadDaily();
+  // 只从本地缓存恢复今日推荐；生成请求由用户点击触发，避免进页即消耗 GD 配额
+  daily.restore();
 });
 </script>
 
@@ -678,7 +682,8 @@ onMounted(() => {
 }
 
 .daily-loading,
-.daily-error {
+.daily-error,
+.daily-empty {
   display: flex;
   align-items: center;
   justify-content: center;

@@ -6,7 +6,6 @@ import './assets/styles/main.css';
 
 import { sourceManager } from './core/sources/SourceManager';
 import { createGDMusicSources } from './core/sources/GDMusicSource';
-import { createDirectSources } from './core/sources/DirectSource';
 import { LocalSource } from './core/sources/LocalSource';
 import { registerSW } from 'virtual:pwa-register';
 
@@ -14,10 +13,8 @@ const app = createApp(App);
 
 app.use(createPinia());
 
-// 注册 GD Music 音源 + listen1 直连音源 + 本地音乐
-const gdMusicSources = createGDMusicSources();
-gdMusicSources.forEach((source) => sourceManager.register(source));
-createDirectSources().forEach((source) => sourceManager.register(source));
+// 注册 GD Music 音源 + 本地音乐
+createGDMusicSources().forEach((source) => sourceManager.register(source));
 sourceManager.register(new LocalSource());
 
 sourceManager.init().then(() => {

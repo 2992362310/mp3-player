@@ -77,6 +77,11 @@ export const useDailyRecommendStore = defineStore('dailyRecommend', () => {
     return true;
   }
 
+  /** 只从本地缓存恢复，不发起任何网络请求；未命中时由用户手动生成 */
+  function restore() {
+    return restoreFromCache();
+  }
+
   function persist() {
     const item: CacheItem = {
       date: date.value,
@@ -213,6 +218,7 @@ export const useDailyRecommendStore = defineStore('dailyRecommend', () => {
     error,
     salt,
     isToday,
+    restore,
     load,
     refresh,
   };

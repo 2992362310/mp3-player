@@ -11,7 +11,6 @@ import storage from '../core/storage';
 import { songKey } from '../core/song';
 import { formatUserError } from '../utils/errors';
 import { isAbortError } from '../services/GDMusicApi';
-import { HOT_KEYWORDS } from '../constants/hotKeywords';
 
 export interface SourceInfo {
   id: string;
@@ -77,9 +76,6 @@ export const useSearchStore = defineStore('search', () => {
   const sourceEnabledMap = ref<Record<string, boolean>>(
     storage.get<Record<string, boolean>>('searchSourceEnabled', {}),
   );
-  const lastRecommendation = ref<{ keyword: string; sourceId: string } | null>(
-    storage.get<{ keyword: string; sourceId: string } | null>('lastRecommendation', null),
-  );
   const searchHistory = ref<SearchHistoryItem[]>(
     storage.get<SearchHistoryItem[]>('searchHistory', []),
   );
@@ -97,7 +93,6 @@ export const useSearchStore = defineStore('search', () => {
   const querySnapshotLimit = 16;
 
   const enabledSources = computed(() => sources.value.filter((s) => s.enabled));
-  const recommendationSourceLimit = 1;
 
   let searchAbort: AbortController | null = null;
   let searchGen = 0;
@@ -112,24 +107,6 @@ export const useSearchStore = defineStore('search', () => {
 
   function isStale(gen: number) {
     return gen !== searchGen;
-  }
-
-  function pickRecommendationSources(list: SourceInfo[]): SourceInfo[] {
-    if (list.length <= recommendationSourceLimit) return list;
-
-    const picked: SourceInfo[] = [];
-    const preferredId = currentSource.value || 'netease';
-    const preferred = list.find((s) => s.id === preferredId);
-    if (preferred) picked.push(preferred);
-
-    const rest = list.filter((s) => !picked.some((p) => p.id === s.id));
-    while (picked.length < recommendationSourceLimit && rest.length > 0) {
-      const idx = Math.floor(Math.random() * rest.length);
-      picked.push(rest[idx]);
-      rest.splice(idx, 1);
-    }
-
-    return picked;
   }
 
   function makeQueryKey(kw: string, scope: string) {
@@ -365,74 +342,6 @@ export const useSearchStore = defineStore('search', () => {
     onlyPlayable.value = next;
     if (next && results.value.length) {
       await probePlayable(results.value);
-    }
-  }
-
-  async function loadRecommendations() {
-    if (results.value.length > 0 || loading.value) return;
-
-    const { signal, gen } = beginRequest();
-    loading.value = true;
-    error.value = '';
-
-    try {
-      const enabled = sources.value.filter((s) => s.enabled);
-      if (enabled.length === 0) return;
-
-      const lastKw = lastRecommendation.value?.keyword;
-      const pool = [...HOT_KEYWORDS];
-      const keywordCandidates =
-        pool.length > 1 && lastKw ? pool.filter((k) => k !== lastKw) : pool;
-      const kw = keywordCandidates[Math.floor(Math.random() * keywordCandidates.length)];
-      const sampledSources = pickRecommendationSources(enabled);
-      const aggregate: Song[] = [];
-
-      for (let i = 0; i < sampledSources.length; i++) {
-        if (signal.aborted || isStale(gen)) return;
-        const source = sampledSources[i];
-        if (i > 0) await delay(300);
-
-        try {
-          const result = await sourceManager.search(kw, source.id, {
-            page: 1,
-            limit: 12,
-            signal,
-          });
-          if (result.songs.length) aggregate.push(...result.songs);
-        } catch (e) {
-          if (isAbortError(e) || isStale(gen)) return;
-        }
-      }
-
-      if (isStale(gen) || aggregate.length === 0) return;
-
-      const unique = new Map<string, Song>();
-      aggregate.forEach((song) => {
-        const key = songKey(song);
-        if (!unique.has(key)) unique.set(key, song);
-      });
-
-      const shuffled = Array.from(unique.values())
-        .map((song) => ({ song, sort: Math.random() }))
-        .sort((a, b) => a.sort - b.sort)
-        .map((item) => item.song)
-        .slice(0, 24);
-
-      keyword.value = kw;
-      results.value = shuffled;
-      sourceResults.value.clear();
-      sourceHasMore.value.clear();
-      hasMore.value = false;
-
-      const firstSourceId = shuffled[0]?.sourceId || enabled[0].id;
-      lastRecommendation.value = { keyword: kw, sourceId: firstSourceId };
-      storage.set('lastRecommendation', lastRecommendation.value);
-    } catch (e) {
-      if (isAbortError(e) || isStale(gen)) return;
-      console.error('[Search] 推荐加载失败:', e);
-      error.value = formatUserError(e, '推荐加载失败');
-    } finally {
-      if (!isStale(gen)) loading.value = false;
     }
   }
 
@@ -701,7 +610,6 @@ export const useSearchStore = defineStore('search', () => {
     playableMap,
     probingPlayable,
     loadSources,
-    loadRecommendations,
     searchSongs,
     searchAllSources,
     loadMore,
