@@ -56,7 +56,7 @@
           </button>
         </div>
 
-        <div class="results-scroll main-scroll">
+        <div ref="resultsScroll" class="results-scroll main-scroll">
           <div v-if="search.results.length === 0" class="filter-empty search-empty-tip">
             <p>未找到「{{ search.keyword }}」相关歌曲</p>
             <p class="search-empty-sub">试试换个关键词，或切换顶部音源再搜</p>
@@ -100,14 +100,14 @@
               @add-to-playlist="playlists.openAddToPlaylist"
             />
           </template>
-        </div>
 
-        <div
-          v-if="search.results.length > 0 && search.hasMore"
-          ref="loadMoreSentinel"
-          class="load-more-sentinel"
-          aria-hidden="true"
-        ></div>
+          <div
+            v-if="search.results.length > 0 && search.hasMore"
+            ref="loadMoreSentinel"
+            class="load-more-sentinel"
+            aria-hidden="true"
+          ></div>
+        </div>
       </template>
     </div>
 
@@ -151,7 +151,7 @@ import SketchIcon from '../icons/SketchIcon.vue';
 import { useAudio } from '../../composables/useAudio';
 import type { Song } from '../../core/sources/types';
 import type { SearchHistoryItem } from '../../stores/search';
-import { isSameSong } from '../../core/song';
+import { isSameSong, songKey } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
 import { useSearchStore } from '../../stores/search';
@@ -164,6 +164,7 @@ const { playFromList } = useAudio();
 const filterSourceId = ref('');
 const filterArtist = ref('');
 const loadMoreSentinel = ref<HTMLElement | null>(null);
+const resultsScroll = ref<HTMLElement | null>(null);
 let loadMoreObserver: IntersectionObserver | null = null;
 
 /** 有关键词或结果时保持结果面板，避免空搜索瞬间退回热词页 */
@@ -223,13 +224,13 @@ watch(filterSourceId, () => {
   }
 });
 
-const filteredResults = computed(() =>
-  search.results.filter((song) => {
-    if (filterSourceId.value && song.sourceId !== filterSourceId.value) return false;
-    if (filterArtist.value && song.artist !== filterArtist.value) return false;
-    return true;
-  }),
-);
+function matchesFilter(song: Song): boolean {
+  if (filterSourceId.value && song.sourceId !== filterSourceId.value) return false;
+  if (filterArtist.value && song.artist !== filterArtist.value) return false;
+  return true;
+}
+
+const filteredResults = computed(() => search.results.filter(matchesFilter));
 
 const useVirtual = computed(() => filteredResults.value.length > 40);
 
@@ -264,7 +265,6 @@ onBeforeUnmount(() => {
 });
 
 function maybeLoadMore() {
-  if (Date.now() < loadMoreReadyAt) return;
   if (!search.hasMore || search.isLoadingMore || search.loading) return;
   void search.loadMore();
 }
@@ -274,15 +274,18 @@ function setupLoadMoreObserver() {
   loadMoreObserver = null;
   if (useVirtual.value || !search.hasMore) return;
   if (Date.now() < loadMoreReadyAt) return;
-  if (!loadMoreSentinel.value || typeof IntersectionObserver === 'undefined') return;
+  const root = resultsScroll.value;
+  if (!root || !loadMoreSentinel.value || typeof IntersectionObserver === 'undefined') return;
 
   loadMoreObserver = new IntersectionObserver(
     (entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) maybeLoadMore();
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      if (Date.now() < loadMoreReadyAt) return;
+      maybeLoadMore();
     },
     {
-      root: null,
-      rootMargin: '0px 0px 80px 0px',
+      root,
+      rootMargin: '0px 0px 60px 0px',
       threshold: 0,
     },
   );
@@ -298,11 +301,39 @@ function isCurrent(track: Song) {
   return isSameSong(player.currentSong, track);
 }
 
+/** 当前队列是否来自搜索结果；切到收藏/本地播放后自动失效 */
+let queueFromSearch = false;
+function isSearchQueue(): boolean {
+  const keys = new Set(search.results.map(songKey));
+  return player.queue.some((song) => keys.has(songKey(song)));
+}
+
 function playTrack(track: Song) {
+  queueFromSearch = true;
   playFromList(filteredResults.value, track, { autoSkipOnFail: false });
 }
 
+// 触底加载出的新歌接进当前队列，否则播完第一批就会停
+watch(
+  () => search.results.length,
+  (length, previous) => {
+    if (!queueFromSearch || !isSearchQueue() || length <= previous) return;
+    const keys = new Set(player.queue.map(songKey));
+    search.results.slice(previous).forEach((song) => {
+      if (!matchesFilter(song) || keys.has(songKey(song))) return;
+      keys.add(songKey(song));
+      player.queue.push(song);
+    });
+    player.persistSession();
+  },
+);
+
+watch(() => search.keyword, () => {
+  queueFromSearch = false;
+});
+
 function backToDiscover() {
+  queueFromSearch = false;
   search.error = '';
   search.keyword = '';
   search.results = [];

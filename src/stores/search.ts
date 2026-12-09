@@ -91,9 +91,6 @@ export const useSearchStore = defineStore('search', () => {
   const searchHistory = ref<SearchHistoryItem[]>(
     storage.get<SearchHistoryItem[]>('searchHistory', []),
   );
-  const onlyPlayable = ref(false);
-  const playableMap = ref<Record<string, boolean>>({});
-  const probingPlayable = ref(false);
   const quickSearchCache = ref<Record<string, QuickSearchCacheItem>>(
     storage.get<Record<string, QuickSearchCacheItem>>('quickSearchCache', {}),
   );
@@ -108,7 +105,6 @@ export const useSearchStore = defineStore('search', () => {
 
   let searchAbort: AbortController | null = null;
   let searchGen = 0;
-  let probeGen = 0;
 
   function beginRequest() {
     searchAbort?.abort();
@@ -179,7 +175,6 @@ export const useSearchStore = defineStore('search', () => {
     activeScope.value = snapshot.scope;
     activeQueryKey.value = key;
 
-    if (onlyPlayable.value) void probePlayable(results.value);
     return true;
   }
 
@@ -322,55 +317,6 @@ export const useSearchStore = defineStore('search', () => {
     }
   }
 
-  function markPlayable(song: Song, playable: boolean) {
-    playableMap.value = {
-      ...playableMap.value,
-      [songKey(song)]: playable,
-    };
-  }
-
-  function isPlayableKnown(song: Song): boolean | undefined {
-    const key = songKey(song);
-    return Object.prototype.hasOwnProperty.call(playableMap.value, key)
-      ? playableMap.value[key]
-      : undefined;
-  }
-
-  async function probePlayable(songs: Song[]) {
-    const pending = songs.filter((s) => isPlayableKnown(s) === undefined).slice(0, 16);
-    if (!pending.length) return;
-
-    const gen = ++probeGen;
-    probingPlayable.value = true;
-
-    try {
-      for (let i = 0; i < pending.length; i++) {
-        if (gen !== probeGen) return;
-        const song = pending[i];
-        try {
-          const url = await sourceManager.getPlayUrl(song, ['low']);
-          if (gen !== probeGen) return;
-          markPlayable(song, Boolean(url));
-        } catch {
-          if (gen !== probeGen) return;
-          markPlayable(song, false);
-        }
-        if (i < pending.length - 1) {
-          await delay(220);
-        }
-      }
-    } finally {
-      if (gen === probeGen) probingPlayable.value = false;
-    }
-  }
-
-  async function setOnlyPlayable(next: boolean) {
-    onlyPlayable.value = next;
-    if (next && results.value.length) {
-      await probePlayable(results.value);
-    }
-  }
-
   function mergeResults(): Song[] {
     const merged = new Map<string, Song>();
     sourceResults.value.forEach((songs) => {
@@ -415,7 +361,6 @@ export const useSearchStore = defineStore('search', () => {
   function finishSearch(plan: SearchPlan) {
     hasMore.value = Array.from(sourceHasMore.value.values()).some((v) => v);
     cacheCurrentQuickSearch(plan.keyword, plan.scope);
-    if (onlyPlayable.value) void probePlayable(results.value);
     activeScope.value = plan.scope;
     activeQueryKey.value = makeQueryKey(plan.keyword, plan.scope);
     saveActiveSnapshot();
@@ -533,37 +478,6 @@ export const useSearchStore = defineStore('search', () => {
     });
   }
 
-  async function searchAllSources(kw: string, options?: { force?: boolean }) {
-    if (!kw.trim()) return;
-
-    const normalizedKeyword = kw.trim();
-    const scope = '';
-    const force = Boolean(options?.force);
-    if (isSameQuery(normalizedKeyword, scope, force)) return;
-    if (!force && tryRestoreSnapshot(normalizedKeyword, scope)) return;
-
-    if (sources.value.length === 0) {
-      await delay(500);
-      if (sources.value.length === 0) return;
-    }
-
-    const targets = sources.value.filter((s) => s.enabled).map((s) => s.id);
-    if (targets.length === 0) {
-      error.value = '没有可用音源，请在设置中启用至少一个音源';
-      return;
-    }
-
-    await runSearch({
-      keyword: normalizedKeyword,
-      scope,
-      targets,
-      page: 1,
-      delayMs: 400,
-      append: false,
-      force,
-    });
-  }
-
   async function loadMore() {
     if (!hasMore.value || loading.value) return;
 
@@ -632,12 +546,8 @@ export const useSearchStore = defineStore('search', () => {
     sourceHasMore,
     searchHistory,
     enabledSources,
-    onlyPlayable,
-    playableMap,
-    probingPlayable,
     loadSources,
     searchSongs,
-    searchAllSources,
     loadMore,
     switchSource,
     setSourceEnabled,
@@ -646,9 +556,5 @@ export const useSearchStore = defineStore('search', () => {
     clearSearchHistory,
     restoreQuickSearch,
     cacheCurrentQuickSearch,
-    setOnlyPlayable,
-    markPlayable,
-    isPlayableKnown,
-    probePlayable,
   };
 });

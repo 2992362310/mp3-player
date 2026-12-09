@@ -1,6 +1,5 @@
 import { watch } from 'vue';
 import { usePlayerStore } from '../stores/player';
-import { useSearchStore } from '../stores/search';
 import { useSleepTimerStore } from '../stores/sleepTimer';
 import { useStatsStore } from '../stores/stats';
 import audioEngine from '../core/audio/AudioEngine';
@@ -18,6 +17,8 @@ interface AudioSessionState {
   playGeneration: number;
   consecutiveFailures: number;
   restoring: boolean;
+  /** 会话恢复加载失败时只提示，不自动跳曲 */
+  restoringSession: boolean;
   nextPrefetchTask: Promise<void> | null;
   prefetchedNext: { key: string; url: string } | null;
   /** 用户点选播放失败时不自动跳曲，避免列表高亮乱跳像闪烁 */
@@ -33,6 +34,7 @@ function getAudioSessionState(): AudioSessionState {
       playGeneration: 0,
       consecutiveFailures: 0,
       restoring: false,
+      restoringSession: false,
       nextPrefetchTask: null,
       prefetchedNext: null,
       holdOnUserPick: false,
@@ -86,7 +88,6 @@ export function useAudio() {
   const state = getAudioSessionState();
 
   const player = usePlayerStore();
-  const search = useSearchStore();
   const sleepTimer = useSleepTimerStore();
   const stats = useStatsStore();
 
@@ -189,6 +190,7 @@ export function useAudio() {
   }
 
   async function playSong(song: Song, resolvedUrl?: string, options?: PlayOptions) {
+    state.restoringSession = false;
     const generation = ++state.playGeneration;
     const autoSkipOnFail = options?.autoSkipOnFail !== false;
     state.holdOnUserPick = !autoSkipOnFail;
@@ -199,13 +201,10 @@ export function useAudio() {
 
     if (url) {
       state.consecutiveFailures = 0;
-      search.markPlayable(song, true);
       loadAudio(song, url);
       void prefetchSequentialNext();
       return;
     }
-
-    search.markPlayable(song, false);
 
     // 本地曲无需跨音源回退
     if (song.sourceId === LOCAL_SOURCE_ID) {
@@ -228,12 +227,10 @@ export function useAudio() {
       if (generation !== state.playGeneration) return;
       if (fallbackUrl) {
         state.consecutiveFailures = 0;
-        search.markPlayable(candidate, true);
         loadAudio(candidate, fallbackUrl);
         void prefetchSequentialNext();
         return;
       }
-      search.markPlayable(candidate, false);
     }
 
     if (generation !== state.playGeneration) return;
@@ -295,16 +292,9 @@ export function useAudio() {
     void playSong(list[idx], undefined, { autoSkipOnFail: true, ...options });
   }
 
-  function playAtIndex(index: number) {
-    const list = player.queue;
-    if (index < 0 || index >= list.length) return;
-    void playSong(list[index], undefined, { autoSkipOnFail: false });
-  }
-
   function playAll(songs: Song[]) {
     if (songs.length === 0) return;
-    player.setQueue(songs);
-    void playSong(songs[0], undefined, { autoSkipOnFail: false });
+    playFromList(songs, songs[0]);
   }
 
   function seekTo(time: number) {
@@ -325,6 +315,7 @@ export function useAudio() {
       const url = await player.resolvePlayUrl(session.song);
       if (generation !== state.playGeneration || !url) return;
 
+      state.restoringSession = true;
       loadAudio(session.song, url, false);
       player.isPlaying = false;
       if (session.time > 0) {
@@ -372,6 +363,7 @@ export function useAudio() {
     audioEngine.setCallbacks({
       onPlay: () => {
         player.isPlaying = true;
+        state.restoringSession = false;
         state.holdOnUserPick = false;
         state.consecutiveFailures = 0;
         player.clearError();
@@ -421,6 +413,10 @@ export function useAudio() {
           msg.includes('失败') ? '音频加载失败，可能是网络或版权限制' : msg,
         );
         player.isPlaying = false;
+        if (state.restoringSession) {
+          state.restoringSession = false;
+          return;
+        }
         skipAfterFailure();
       },
     });
@@ -451,7 +447,6 @@ export function useAudio() {
     playNext,
     playPrevious,
     playRandom,
-    playAtIndex,
     playAll,
     seekTo,
     restoreLastSession,

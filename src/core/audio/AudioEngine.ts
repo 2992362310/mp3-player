@@ -103,10 +103,6 @@ class AudioEngine {
     this.howl?.volume(v);
   }
 
-  isPlaying(): boolean {
-    return this.howl?.playing() ?? false;
-  }
-
   private stopInternal(): void {
     this.stopRaf();
     if (this.howl) {
