@@ -48,7 +48,7 @@ describe('playlist store', () => {
     store.addSongToPlaylist(playlist.id, song(1));
 
     const backup = JSON.stringify({
-      app: 'moyun',
+      app: 'tingge',
       version: 1,
       playlists: [
         { name: '列表', songs: [song(1), song(2)] },
@@ -63,9 +63,9 @@ describe('playlist store', () => {
     expect(store.playlists.find((p) => p.id === playlist.id)?.songs.map((s) => s.id)).toEqual([1, 2]);
   });
 
-  it('拒绝格式错误或非墨韵的备份', () => {
+  it('拒绝格式错误或非听歌的备份', () => {
     const store = usePlaylistStore();
     expect(() => store.importData('{')).toThrow('文件格式不正确');
-    expect(() => store.importData('{"app":"other"}')).toThrow('不是墨韵导出的数据文件');
+    expect(() => store.importData('{"app":"other"}')).toThrow('不是听歌导出的数据文件');
   });
 });

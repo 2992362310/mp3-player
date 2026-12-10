@@ -14,6 +14,7 @@ export type { AppTheme, ThemeCustomize } from '../core/theme';
 
 export const useUIStore = defineStore('ui', () => {
   const showLyricPanel = ref(false);
+  const showAgentPanel = ref(false);
   const theme = ref<AppTheme>(normalizeTheme(storage.get<string>('appTheme', 'paper')));
   const customize = ref<ThemeCustomize>(
     normalizeCustomize(storage.get<Partial<ThemeCustomize>>('themeCustomize', defaultsForTheme(theme.value))),
@@ -36,6 +37,14 @@ export const useUIStore = defineStore('ui', () => {
 
   function closeLyricPanel() {
     showLyricPanel.value = false;
+  }
+
+  function toggleAgentPanel() {
+    showAgentPanel.value = !showAgentPanel.value;
+  }
+
+  function closeAgentPanel() {
+    showAgentPanel.value = false;
   }
 
   function setTheme(nextTheme: AppTheme) {
@@ -78,6 +87,7 @@ export const useUIStore = defineStore('ui', () => {
 
   return {
     showLyricPanel,
+    showAgentPanel,
     theme,
     customize,
     showOnboarding,
@@ -85,6 +95,8 @@ export const useUIStore = defineStore('ui', () => {
     backgroundOpacity,
     toggleLyricPanel,
     closeLyricPanel,
+    toggleAgentPanel,
+    closeAgentPanel,
     setTheme,
     patchCustomize,
     resetCustomize,

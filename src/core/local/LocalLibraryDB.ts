@@ -3,7 +3,7 @@
  * 持久化音频 Blob 与精简元数据
  */
 
-const DB_NAME = 'moyun_local';
+const DB_NAME = 'tingge_local';
 const DB_VERSION = 1;
 const STORE_NAME = 'tracks';
 

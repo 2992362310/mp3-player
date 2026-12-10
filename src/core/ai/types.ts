@@ -1,0 +1,82 @@
+/**
+ * AI Agent 核心类型
+ * 后续新增能力时，按 AgentSkill 接口实现并注册到 SkillRegistry 即可，
+ * 不需要改动 agent 主流程。
+ */
+
+import type { Song } from '../sources/types';
+
+/** OpenAI 兼容的 function tool 定义 */
+export interface AgentToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+/** 模型返回的 tool call */
+export interface AgentToolCall {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+/** 对话消息（OpenAI chat completions 格式） */
+export interface AgentMessage {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | null;
+  tool_calls?: AgentToolCall[];
+  tool_call_id?: string;
+}
+
+/** 一次模型调用的结果 */
+export interface ChatCompletionResult {
+  message: AgentMessage;
+  finishReason: string | null;
+}
+
+/** 模型客户端抽象：便于替换实现与单元测试 */
+export interface AgentChatClient {
+  chat(
+    messages: AgentMessage[],
+    tools: AgentToolDefinition[],
+    signal?: AbortSignal,
+  ): Promise<ChatCompletionResult>;
+}
+
+/** skill 执行时可访问的播放器能力 */
+export interface AgentSkillContext {
+  player: {
+    currentSong: Song | null;
+    isPlaying: boolean;
+    queue: Song[];
+    favorites: Song[];
+    recentPlays: Song[];
+    setPlaying(playing: boolean): void;
+    toggleFavorite(song: Song): void;
+  };
+  search: {
+    results: Song[];
+  };
+  actions: {
+    searchSongs(keyword: string): Promise<void>;
+    playFromList(songs: Song[], song: Song): void;
+    playNext(): void;
+    playPrevious(): void;
+    togglePlay(): void;
+  };
+}
+
+/** 可被 agent 调用的 skill */
+export interface AgentSkill {
+  name: string;
+  description: string;
+  /** JSON Schema，按 OpenAI function calling 格式填写 */
+  parameters: Record<string, unknown>;
+  execute(args: Record<string, unknown>, context: AgentSkillContext): Promise<string> | string;
+}

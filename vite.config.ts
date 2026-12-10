@@ -23,8 +23,8 @@ export default defineConfig({
         "offline.html",
       ],
       manifest: {
-        name: "墨韵 MoYun",
-        short_name: "墨韵",
+        name: "听歌",
+        short_name: "听歌",
         description: "多音源在线音乐播放器，支持主题与 PWA",
         theme_color: "#5b57d1",
         background_color: "#faf7f0",

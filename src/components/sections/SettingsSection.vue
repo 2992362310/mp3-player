@@ -78,6 +78,31 @@
         </section>
 
         <section class="settings-section">
+          <h2>AI 助手</h2>
+          <div class="sketch-card">
+            <p class="setting-lead">接入 OpenAI 兼容接口，填好即可在对话面板里控制播放：</p>
+            <label class="agent-field">
+              <span>接口地址</span>
+              <input v-model="agentDraft.baseUrl" type="url" placeholder="https://api.openai.com/v1" />
+            </label>
+            <label class="agent-field">
+              <span>API Key</span>
+              <input v-model="agentDraft.apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+            </label>
+            <label class="agent-field">
+              <span>模型</span>
+              <input v-model="agentDraft.model" type="text" placeholder="gpt-4o-mini" />
+            </label>
+            <div class="action-row">
+              <button type="button" class="btn-action btn-action-primary" @click="saveAgentConfig">保存配置</button>
+              <button type="button" class="btn-action" @click="ui.toggleAgentPanel()">打开对话</button>
+            </div>
+            <p class="setting-hint">密钥只保存在本机浏览器，请求直接发往你填写的地址。</p>
+            <p v-if="agentSaved" class="data-toast" role="status">{{ agentSaved }}</p>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <h2>听歌统计</h2>
           <div class="sketch-card">
             <div class="stats-overview">
@@ -187,12 +212,16 @@ import { useSearchStore } from '../../stores/search';
 import { usePlayerStore, type AudioQuality } from '../../stores/player';
 import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
+import { useAgentStore, type AgentConfig } from '../../stores/agent';
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
 
 const search = useSearchStore();
 const player = usePlayerStore();
 const ui = useUIStore();
 const stats = useStatsStore();
+const agentStore = useAgentStore();
+const agentDraft = ref<AgentConfig>({ ...agentStore.config });
+const agentSaved = ref('');
 
 type ModalId = 'theme' | 'shortcuts' | 'data' | '';
 const activeModal = ref<ModalId>('');
@@ -245,6 +274,22 @@ function toggleSource(sourceId: string, enabled: boolean) {
   search.setSourceEnabled(sourceId, enabled);
 }
 
+watch(
+  () => agentStore.config,
+  (config) => {
+    agentDraft.value = { ...config };
+  },
+  { immediate: true },
+);
+
+function saveAgentConfig() {
+  agentStore.patchConfig(agentDraft.value);
+  agentSaved.value = '已保存';
+  setTimeout(() => {
+    if (agentSaved.value === '已保存') agentSaved.value = '';
+  }, 1600);
+}
+
 /* ===== 数据维护 ===== */
 const dataToast = ref('');
 let dataToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -291,6 +336,26 @@ function resetPwaPrompt() {
 
 .settings-scroll {
   padding-top: 10px;
+}
+
+.agent-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 10px 0;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.agent-field input {
+  width: 100%;
+  padding: 8px 10px;
+  border: var(--stroke-control);
+  border-radius: 6px;
+  background: var(--surface, transparent);
+  color: var(--ink);
+  font-family: var(--ui-font);
+  font-size: 14px;
 }
 
 .source-list {

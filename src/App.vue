@@ -13,7 +13,7 @@
 
     <div v-if="ui.showOnboarding" class="guide-backdrop" @click.self="ui.closeOnboarding()">
       <section class="guide-card">
-        <h2>欢迎使用 MoYun</h2>
+        <h2>欢迎使用听歌</h2>
         <ol>
           <li>先在顶部输入歌曲名，按回车搜索。</li>
           <li>点击列表歌曲即可播放；点 + 可加入自建歌单。</li>
@@ -63,6 +63,7 @@
     </div>
 
     <AddToPlaylistModal />
+    <AgentPanel />
   </div>
 </template>
 
@@ -81,6 +82,7 @@ import SearchBar from './components/SearchBar.vue';
 import PlayerBar from './components/PlayerBar.vue';
 import LyricPanel from './components/LyricPanel.vue';
 import AddToPlaylistModal from './components/AddToPlaylistModal.vue';
+import AgentPanel from './components/AgentPanel.vue';
 import PwaInstallBanner from './components/PwaInstallBanner.vue';
 import DiscoverSection from './components/sections/DiscoverSection.vue';
 import LocalSection from './components/sections/LocalSection.vue';
@@ -119,6 +121,9 @@ useMediaSession();
 search.loadSources();
 
 onMounted(async () => {
+  window.addEventListener('agent-open-settings', () => {
+    activeSection.value = 'settings';
+  });
   await local.load();
   await restoreLastSession();
 });

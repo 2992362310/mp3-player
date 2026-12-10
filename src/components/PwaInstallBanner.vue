@@ -59,7 +59,7 @@ const showUpdate = computed(() => updateAvailable.value && !updatePromptDismisse
 const title = computed(() => {
   if (showUpdate.value) return '发现新版本';
   if (isIos.value) return '安装到主屏幕';
-  return '安装 MoYun 应用';
+  return '安装听歌应用';
 });
 
 const message = computed(() => {

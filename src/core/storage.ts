@@ -3,7 +3,7 @@
  * 提供类型安全的 localStorage 读写，支持 JSON 序列化
  */
 
-const PREFIX = 'moyun_';
+const PREFIX = 'tingge_';
 
 export const storage = {
   get<T>(key: string, defaultValue: T): T {

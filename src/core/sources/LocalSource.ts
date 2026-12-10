@@ -40,7 +40,7 @@ export class LocalSource implements ISourcePlugin {
   color = '#6b6b6b';
   description = '本机导入的音频文件';
   version = '1.0.0';
-  author = 'MoYun';
+  author = '听歌';
   enabled = true;
   priority = 0;
 

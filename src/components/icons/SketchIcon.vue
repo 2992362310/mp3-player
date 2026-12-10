@@ -196,6 +196,12 @@
       <path d="M6 6L18 18" />
       <path d="M18 6L6 18" />
     </template>
+
+    <!-- sparkle / AI agent -->
+    <template v-else-if="name === 'sparkle'">
+      <path d="M12 3L13.8 9.2L20 11L13.8 12.8L12 19L10.2 12.8L4 11L10.2 9.2Z" />
+      <path d="M18.5 16.5L19.2 18.8L21.5 19.5L19.2 20.2L18.5 22.5L17.8 20.2L15.5 19.5L17.8 18.8Z" />
+    </template>
   </svg>
 </template>
 
@@ -224,7 +230,8 @@ export type SketchIconName =
   | 'download'
   | 'upload'
   | 'trash'
-  | 'x';
+  | 'x'
+  | 'sparkle';
 
 withDefaults(
   defineProps<{

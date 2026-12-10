@@ -112,7 +112,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
   /** 导出所有歌单 + 收藏为 JSON */
   function exportData(favorites: Song[]): string {
     return JSON.stringify({
-      app: 'moyun',
+      app: 'tingge',
       version: 1,
       exportedAt: new Date().toISOString(),
       playlists: playlists.value,
@@ -130,7 +130,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     try {
       parsed = JSON.parse(json);
     } catch {
-      throw new Error('文件格式不正确，请选择墨韵导出的 JSON 文件');
+      throw new Error('文件格式不正确，请选择听歌导出的 JSON 文件');
     }
 
     const payload = parsed as {
@@ -139,8 +139,8 @@ export const usePlaylistStore = defineStore('playlist', () => {
       favorites?: Song[];
     };
 
-    if (payload?.app !== 'moyun') {
-      throw new Error('不是墨韵导出的数据文件');
+    if (payload?.app !== 'tingge') {
+      throw new Error('不是听歌导出的数据文件');
     }
 
     let playlistsAdded = 0;

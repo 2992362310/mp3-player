@@ -1,4 +1,4 @@
-# 墨韵 MoYun
+# 听歌
 
 Vue 3 + Vite + Pinia 多音源在线音乐播放器。手绘风格界面：虚线描边、纸感卡片、手写字体，淡黄/淡绿/淡紫三套配色。支持 PWA、歌词、自建歌单与主题设置器。
 
@@ -55,6 +55,7 @@ pnpm run test:watch
 - 歌单导入导出：JSON 备份与恢复，方便跨设备迁移
 - 听歌统计：播放次数、时长、最常听歌曲/歌手、近 7 天趋势
 - 锁屏 Media Session（封面、进度、快进快退）
+- AI 助手：对话式搜歌 / 播放 / 切歌，支持 OpenAI 兼容接口，可注册自定义 skill 扩展能力
 
 ### 快捷键
 
@@ -77,6 +78,30 @@ pnpm run test:watch
 ### API 服务 (`GDMusicApi.ts`)
 
 GD Music API 封装：限流（约 5 分钟 50 次）、缓存、音质降级、请求可取消（`AbortSignal`）。5xx/503 快速失败不重试，网络抖动才重试；搜索失败时向界面透传真实原因。
+
+### AI Agent (`core/ai/`)
+
+对话式助手框架：`Agent` 负责多轮 tool calling，`SkillRegistry` 管理可用 skill，`OpenAICompatClient` 对接任意 OpenAI 兼容的 `/chat/completions` 服务。在「设置 → AI 助手」填接口地址、密钥和模型即可使用；密钥只保存在本机浏览器。
+
+内置 skill 提供搜索、播放与播放控制。后续扩展只需注册自己的 skill：
+
+```ts
+import { registerAgentSkill } from './composables/useAgent';
+
+registerAgentSkill({
+  name: 'my_skill',
+  description: '告诉模型什么时候该调用它',
+  parameters: {
+    type: 'object',
+    properties: { query: { type: 'string' } },
+    required: ['query'],
+  },
+  async execute(args, context) {
+    // context 提供 player / search / actions
+    return '执行结果';
+  },
+});
+```
 
 ### 状态与界面
 
