@@ -19,13 +19,18 @@ function makeContext(): AgentSkillContext {
       setPlaying: vi.fn(),
       toggleFavorite: vi.fn(),
     },
-    search: { results: [] },
+    search: {
+      results: [],
+      filteredResults: [],
+      markQueueFromSearch: vi.fn(),
+    },
     actions: {
       searchSongs: vi.fn(async () => {}),
       playFromList: vi.fn(),
       playNext: vi.fn(),
       playPrevious: vi.fn(),
       togglePlay: vi.fn(),
+      revealResults: vi.fn(),
     },
   };
 }

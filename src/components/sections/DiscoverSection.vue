@@ -17,14 +17,14 @@
       <template v-else>
         <div class="filter-bar">
           <SketchSelect
-            v-model="filterSourceId"
+            v-model="search.filterSourceId"
             class="filter-select-wrap"
             trigger-class="filter-select"
             menu-class="filter-select-menu"
             :options="sourceFilterOptions"
           />
           <SketchSelect
-            v-model="filterArtist"
+            v-model="search.filterArtist"
             class="filter-select-wrap"
             trigger-class="filter-select"
             menu-class="filter-select-menu"
@@ -161,8 +161,6 @@ const playlists = usePlaylistStore();
 const search = useSearchStore();
 const { playFromList } = useAudio();
 
-const filterSourceId = ref('');
-const filterArtist = ref('');
 const loadMoreSentinel = ref<HTMLElement | null>(null);
 const resultsScroll = ref<HTMLElement | null>(null);
 let loadMoreObserver: IntersectionObserver | null = null;
@@ -183,14 +181,6 @@ async function searchFromHistory(item: SearchHistoryItem) {
   }
 }
 
-watch(
-  () => search.results,
-  () => {
-    filterSourceId.value = '';
-    filterArtist.value = '';
-  },
-);
-
 const resultSources = computed(() => {
   const ids = new Set(search.results.map((s) => s.sourceId));
   return search.sources.filter((s) => ids.has(s.id));
@@ -202,8 +192,8 @@ const sourceFilterOptions = computed(() => [
 ]);
 
 const resultArtists = computed(() => {
-  const pool = filterSourceId.value
-    ? search.results.filter((s) => s.sourceId === filterSourceId.value)
+  const pool = search.filterSourceId
+    ? search.results.filter((s) => s.sourceId === search.filterSourceId)
     : search.results;
   const artists = new Set(
     pool
@@ -218,19 +208,13 @@ const artistFilterOptions = computed(() => [
   ...resultArtists.value.map((artist) => ({ label: artist, value: artist })),
 ]);
 
-watch(filterSourceId, () => {
-  if (filterArtist.value && !resultArtists.value.includes(filterArtist.value)) {
-    filterArtist.value = '';
+watch(() => search.filterSourceId, () => {
+  if (search.filterArtist && !resultArtists.value.includes(search.filterArtist)) {
+    search.filterArtist = '';
   }
 });
 
-function matchesFilter(song: Song): boolean {
-  if (filterSourceId.value && song.sourceId !== filterSourceId.value) return false;
-  if (filterArtist.value && song.artist !== filterArtist.value) return false;
-  return true;
-}
-
-const filteredResults = computed(() => search.results.filter(matchesFilter));
+const filteredResults = computed(() => search.filteredResults);
 
 const useVirtual = computed(() => filteredResults.value.length > 40);
 
@@ -302,14 +286,13 @@ function isCurrent(track: Song) {
 }
 
 /** 当前队列是否来自搜索结果；切到收藏/本地播放后自动失效 */
-let queueFromSearch = false;
 function isSearchQueue(): boolean {
   const keys = new Set(search.results.map(songKey));
   return player.queue.some((song) => keys.has(songKey(song)));
 }
 
 function playTrack(track: Song) {
-  queueFromSearch = true;
+  search.queueFromSearch = true;
   playFromList(filteredResults.value, track, { autoSkipOnFail: false });
 }
 
@@ -317,10 +300,10 @@ function playTrack(track: Song) {
 watch(
   () => search.results.length,
   (length, previous) => {
-    if (!queueFromSearch || !isSearchQueue() || length <= previous) return;
+    if (!search.queueFromSearch || !isSearchQueue() || length <= previous) return;
     const keys = new Set(player.queue.map(songKey));
     search.results.slice(previous).forEach((song) => {
-      if (!matchesFilter(song) || keys.has(songKey(song))) return;
+      if (!search.matchesFilter(song) || keys.has(songKey(song))) return;
       keys.add(songKey(song));
       player.queue.push(song);
     });
@@ -328,12 +311,8 @@ watch(
   },
 );
 
-watch(() => search.keyword, () => {
-  queueFromSearch = false;
-});
-
 function backToDiscover() {
-  queueFromSearch = false;
+  search.queueFromSearch = false;
   search.error = '';
   search.keyword = '';
   search.results = [];
@@ -341,8 +320,7 @@ function backToDiscover() {
   search.sourceHasMore.clear();
   search.hasMore = false;
   search.isLoadingMore = false;
-  filterSourceId.value = '';
-  filterArtist.value = '';
+  search.resetFilters();
 }
 
 async function retrySearch() {

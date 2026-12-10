@@ -121,8 +121,8 @@ useMediaSession();
 search.loadSources();
 
 onMounted(async () => {
-  window.addEventListener('agent-open-settings', () => {
-    activeSection.value = 'settings';
+  window.addEventListener('agent-show-results', () => {
+    activeSection.value = 'discover';
   });
   await local.load();
   await restoreLastSession();

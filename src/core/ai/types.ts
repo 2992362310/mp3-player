@@ -62,6 +62,9 @@ export interface AgentSkillContext {
   };
   search: {
     results: Song[];
+    filteredResults: Song[];
+    /** 标记当前播放队列来自搜索结果，触底加载的新歌才会接进去 */
+    markQueueFromSearch(): void;
   };
   actions: {
     searchSongs(keyword: string): Promise<void>;
@@ -69,6 +72,8 @@ export interface AgentSkillContext {
     playNext(): void;
     playPrevious(): void;
     togglePlay(): void;
+    /** 搜索后切到发现页展示结果 */
+    revealResults(): void;
   };
 }
 

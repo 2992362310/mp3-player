@@ -40,7 +40,8 @@ function registerBuiltinSkills() {
       const keyword = String(args.keyword || '').trim();
       if (!keyword) return '关键词不能为空';
       await context.actions.searchSongs(keyword);
-      const songs = context.search.results.slice(0, 10);
+      context.actions.revealResults();
+      const songs = context.search.filteredResults.slice(0, 10);
       if (songs.length === 0) return `没有找到与「${keyword}」相关的歌曲`;
       return songs
         .map((song, index) => `${index + 1}. ${song.title} - ${song.artist} [${song.sourceId}]`)
@@ -62,9 +63,11 @@ function registerBuiltinSkills() {
       const keyword = String(args.keyword || '').trim();
       if (!keyword) return '关键词不能为空';
       await context.actions.searchSongs(keyword);
-      const song = context.search.results[0];
+      context.actions.revealResults();
+      const song = context.search.filteredResults[0];
       if (!song) return `没有找到「${keyword}」相关的歌曲`;
-      context.actions.playFromList(context.search.results, song);
+      context.search.markQueueFromSearch();
+      context.actions.playFromList(context.search.filteredResults, song);
       return `已播放：${song.title} - ${song.artist}`;
     },
   });
@@ -118,13 +121,22 @@ export function useAgent() {
   function createContext(): AgentSkillContext {
     return {
       player,
-      search,
+      search: {
+        results: search.results,
+        filteredResults: search.filteredResults,
+        markQueueFromSearch: () => {
+          search.queueFromSearch = true;
+        },
+      },
       actions: {
         searchSongs: (keyword) => search.searchSongs(keyword),
         playFromList,
         playNext,
         playPrevious,
         togglePlay: () => player.togglePlay(),
+        revealResults: () => {
+          window.dispatchEvent(new Event('agent-show-results'));
+        },
       },
     };
   }

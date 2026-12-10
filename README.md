@@ -81,7 +81,7 @@ GD Music API 封装：限流（约 5 分钟 50 次）、缓存、音质降级、
 
 ### AI Agent (`core/ai/`)
 
-对话式助手框架：`Agent` 负责多轮 tool calling，`SkillRegistry` 管理可用 skill，`OpenAICompatClient` 对接任意 OpenAI 兼容的 `/chat/completions` 服务。在「设置 → AI 助手」填接口地址、密钥和模型即可使用；密钥只保存在本机浏览器。
+对话式助手框架：`Agent` 负责多轮 tool calling，`SkillRegistry` 管理可用 skill，`OpenAICompatClient` 对接任意 OpenAI 兼容的 `/chat/completions` 服务。点击播放栏的 AI 助手图标打开浮窗，在浮窗的设置视图里填接口地址、密钥和模型即可使用；密钥只保存在本机浏览器。
 
 内置 skill 提供搜索、播放与播放控制。后续扩展只需注册自己的 skill：
 

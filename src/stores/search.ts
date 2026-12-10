@@ -75,6 +75,11 @@ function isQuickSearchFresh(item: QuickSearchCacheItem | undefined): item is Qui
 export const useSearchStore = defineStore('search', () => {
   const keyword = ref('');
   const results = ref<Song[]>([]);
+  /** 列表与 agent 共用的筛选条件与可见结果 */
+  const filterSourceId = ref('');
+  const filterArtist = ref('');
+  /** 当前队列是否来自搜索结果（agent 与列表共用） */
+  const queueFromSearch = ref(false);
   const sourceResults = ref<Map<string, Song[]>>(new Map());
   const currentSource = ref(storage.get<string>('searchCurrentSource', 'netease'));
   const sources = ref<SourceInfo[]>([]);
@@ -102,6 +107,20 @@ export const useSearchStore = defineStore('search', () => {
   const querySnapshotLimit = 16;
 
   const enabledSources = computed(() => sources.value.filter((s) => s.enabled));
+
+  function matchesFilter(song: Song): boolean {
+    if (filterSourceId.value && song.sourceId !== filterSourceId.value) return false;
+    if (filterArtist.value && song.artist !== filterArtist.value) return false;
+    return true;
+  }
+
+  const filteredResults = computed(() => results.value.filter(matchesFilter));
+
+  /** 重置筛选（新搜索、清空搜索时调用） */
+  function resetFilters() {
+    filterSourceId.value = '';
+    filterArtist.value = '';
+  }
 
   let searchAbort: AbortController | null = null;
   let searchGen = 0;
@@ -174,6 +193,8 @@ export const useSearchStore = defineStore('search', () => {
     isLoadingMore.value = false;
     activeScope.value = snapshot.scope;
     activeQueryKey.value = key;
+    resetFilters();
+    queueFromSearch.value = false;
 
     return true;
   }
@@ -285,6 +306,8 @@ export const useSearchStore = defineStore('search', () => {
     page.value = cached.page || 1;
     activeScope.value = sourceId;
     activeQueryKey.value = makeQueryKey(keywordTrimmed, sourceId);
+    resetFilters();
+    queueFromSearch.value = false;
     saveActiveSnapshot();
 
     return true;
@@ -383,6 +406,8 @@ export const useSearchStore = defineStore('search', () => {
       // 关键字变了才清空列表，避免“已有结果又闪一下空白再刷”
       if (keywordChanged || plan.force) results.value = [];
       hasMore.value = false;
+      resetFilters();
+      queueFromSearch.value = false;
     }
 
     let lastFailure: unknown = null;
@@ -535,6 +560,12 @@ export const useSearchStore = defineStore('search', () => {
   return {
     keyword,
     results,
+    filterSourceId,
+    filterArtist,
+    filteredResults,
+    matchesFilter,
+    resetFilters,
+    queueFromSearch,
     sourceResults,
     currentSource,
     sources,

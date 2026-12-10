@@ -1,24 +1,120 @@
 <template>
-  <div
-    v-if="ui.showAgentPanel"
-    class="agent-backdrop"
-    @click.self="ui.closeAgentPanel()"
-  >
-    <section class="agent-panel" role="dialog" aria-label="AI 助手">
-      <header class="modal-header">
-        <h3>AI 助手</h3>
-        <div class="agent-head-actions">
-          <button type="button" class="btn-action btn-action-sm" @click="clear">清空</button>
-          <button type="button" class="modal-close" aria-label="关闭" @click="ui.closeAgentPanel()">×</button>
+  <div v-if="ui.showAgentPanel">
+    <button
+      v-if="minimized"
+      type="button"
+      class="agent-fab"
+      :style="floatingStyle"
+      title="展开 AI 助手"
+      @click="minimized = false"
+    >
+      <SketchIcon name="sparkle" :size="22" />
+      <span v-if="agent.busy" class="agent-fab-dot" />
+    </button>
+
+    <section
+      v-else
+      ref="panelEl"
+      class="agent-float"
+      :style="floatingStyle"
+      role="dialog"
+      aria-label="AI 助手"
+    >
+      <header
+        class="agent-header"
+        @pointerdown="startDrag"
+        @pointermove="onDrag"
+        @pointerup="endDrag"
+        @pointercancel="endDrag"
+      >
+        <span class="agent-title">
+          <SketchIcon name="sparkle" :size="16" />
+          AI 助手
+        </span>
+        <div class="agent-header-actions">
+          <button
+            type="button"
+            class="agent-icon-btn"
+            :title="view === 'chat' ? '模型设置' : '返回对话'"
+            @pointerdown.stop
+            @click="toggleView"
+          >
+            <SketchIcon :name="view === 'chat' ? 'settings' : 'prev'" :size="13" />
+          </button>
+          <button
+            type="button"
+            class="agent-icon-btn"
+            title="最小化"
+            @pointerdown.stop
+            @click="minimized = true"
+          >
+            —
+          </button>
+          <button
+            type="button"
+            class="agent-icon-btn"
+            title="清空对话"
+            @pointerdown.stop
+            @click="clear"
+          >
+            ↺
+          </button>
+          <button
+            type="button"
+            class="agent-icon-btn"
+            title="关闭"
+            @pointerdown.stop
+            @click="ui.closeAgentPanel()"
+          >
+            <SketchIcon name="x" :size="14" />
+          </button>
         </div>
       </header>
 
-      <div v-if="!agent.configured" class="agent-setup">
-        <p>还没有配置模型服务。到设置里填好接口地址、密钥和模型后就能对话了。</p>
-        <button type="button" class="btn-action btn-action-primary" @click="openSettings">去设置</button>
+      <div v-if="view === 'chat' && !agent.configured" class="agent-setup">
+        <p>还没有配置模型服务。填好接口地址、密钥和模型后就能对话了。</p>
+        <button type="button" class="btn-action btn-action-primary" @click="view = 'settings'">去配置</button>
       </div>
 
-      <div ref="listEl" class="agent-messages main-scroll">
+      <div v-if="view === 'settings'" class="agent-settings main-scroll">
+        <p class="agent-settings-title">模型服务</p>
+        <label class="agent-field">
+          <span>接口地址</span>
+          <input v-model="settingsDraft.baseUrl" type="url" placeholder="https://api.openai.com/v1" />
+        </label>
+        <label class="agent-field">
+          <span>API Key</span>
+          <input v-model="settingsDraft.apiKey" type="password" placeholder="sk-..." autocomplete="off" />
+        </label>
+        <label class="agent-field">
+          <span>模型</span>
+          <input v-model="settingsDraft.model" type="text" placeholder="gpt-4o-mini" />
+        </label>
+        <p class="agent-settings-hint">密钥只保存在本机浏览器，请求直接发往你填写的地址。</p>
+        <div class="agent-settings-actions">
+          <button type="button" class="btn-action btn-action-primary" @click="saveSettings">保存</button>
+          <button type="button" class="btn-action" @click="cancelSettings">取消</button>
+        </div>
+        <p v-if="settingsSaved" class="agent-settings-saved" role="status">{{ settingsSaved }}</p>
+      </div>
+
+      <div v-if="view === 'chat'" ref="listEl" class="agent-messages main-scroll">
+        <div v-if="agent.messages.length === 0 && agent.configured" class="agent-welcome">
+          <div class="agent-welcome-mark"><SketchIcon name="sparkle" :size="28" /></div>
+          <p class="agent-welcome-title">想听什么？跟我说说。</p>
+          <div class="agent-suggestions">
+            <button
+              v-for="item in suggestions"
+              :key="item"
+              type="button"
+              class="agent-suggestion"
+              @click="sendSuggestion(item)"
+            >
+              {{ item }}
+            </button>
+          </div>
+        </div>
+
         <template v-for="(message, index) in agent.messages" :key="index">
           <div v-if="message.role === 'tool'" class="agent-tool">
             <details>
@@ -26,18 +122,25 @@
               <pre>{{ message.content }}</pre>
             </details>
           </div>
-          <div v-else class="agent-message" :class="`agent-message-${message.role}`">
-            <span class="agent-role">{{ roleLabel(message.role) }}</span>
-            <div class="agent-content">{{ displayContent(message) }}</div>
+          <div v-else class="agent-bubble-row" :class="`agent-bubble-${message.role}`">
+            <span v-if="message.role === 'assistant'" class="agent-avatar">
+              <SketchIcon name="sparkle" :size="14" />
+            </span>
+            <div class="agent-bubble">
+              <span class="agent-role">{{ roleLabel(message.role) }}</span>
+              <div class="agent-text">{{ displayContent(message) }}</div>
+            </div>
           </div>
         </template>
-        <p v-if="agent.busy" class="agent-thinking">思考中…</p>
-        <p v-if="agent.messages.length === 0 && agent.configured" class="agent-empty">
-          试试说「播放周杰伦的歌」或「搜一下稻香」。
-        </p>
+
+        <div v-if="agent.busy" class="agent-thinking">
+          <span class="agent-dot" />
+          <span class="agent-dot" />
+          <span class="agent-dot" />
+        </div>
       </div>
 
-      <form class="agent-compose" @submit.prevent="submit">
+      <form v-if="view === 'chat'" class="agent-compose" @submit.prevent="submit">
         <input
           v-model="input"
           type="text"
@@ -45,31 +148,119 @@
           maxlength="500"
           :disabled="!agent.configured || agent.busy"
         />
-        <button type="submit" class="btn-action btn-action-primary" :disabled="!canSend">发送</button>
-        <button v-if="agent.busy" type="button" class="btn-action" @click="abort">停止</button>
+        <button type="submit" class="agent-send" :disabled="!canSend" title="发送">
+          <SketchIcon name="next" :size="16" />
+        </button>
+        <button v-if="agent.busy" type="button" class="agent-stop" title="停止" @click="abort">■</button>
       </form>
-      <p v-if="agent.error" class="agent-error" role="alert">{{ agent.error }}</p>
+      <p v-if="view === 'chat' && agent.error" class="agent-error" role="alert">{{ agent.error }}</p>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import SketchIcon from './icons/SketchIcon.vue';
 import { useUIStore } from '../stores/ui';
-import { useAgentStore } from '../stores/agent';
+import { useAgentStore, type AgentConfig } from '../stores/agent';
 import { useAgent } from '../composables/useAgent';
+import storage from '../core/storage';
 import type { AgentMessage } from '../core/ai/types';
+
+interface Position {
+  x: number;
+  y: number;
+}
+
+const MARGIN = 12;
+const DEFAULT_WIDTH = 380;
+const DEFAULT_HEIGHT = 520;
+const BOTTOM_GAP = 96;
 
 const ui = useUIStore();
 const agent = useAgentStore();
 const { sendMessage, abort, clear } = useAgent();
 
 const input = ref('');
+const minimized = ref(false);
+const panelEl = ref<HTMLElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
+const position = ref<Position | null>(storage.get<Position | null>('agentPanelPosition', null));
+const view = ref<'chat' | 'settings'>('chat');
+const settingsDraft = ref<AgentConfig>({ ...agent.config });
+const settingsSaved = ref('');
+let settingsSavedTimer: ReturnType<typeof setTimeout> | null = null;
+
+const suggestions = ['播放周杰伦的歌', '搜一下稻香', '下一首'];
 
 const canSend = computed(
   () => Boolean(input.value.trim()) && agent.configured && !agent.busy,
 );
+
+function defaultPosition(): Position {
+  const width = Math.min(DEFAULT_WIDTH, window.innerWidth - MARGIN * 2);
+  const height = Math.min(DEFAULT_HEIGHT, window.innerHeight - BOTTOM_GAP);
+  return {
+    x: Math.max(MARGIN, window.innerWidth - width - MARGIN - 8),
+    y: Math.max(MARGIN, window.innerHeight - height - BOTTOM_GAP),
+  };
+}
+
+const floatingStyle = computed(() => {
+  const point = position.value ?? defaultPosition();
+  return { left: `${point.x}px`, top: `${point.y}px` };
+});
+
+function clampPosition(point: Position): Position {
+  const width = panelEl.value?.offsetWidth ?? Math.min(DEFAULT_WIDTH, window.innerWidth - MARGIN * 2);
+  const height = panelEl.value?.offsetHeight ?? Math.min(DEFAULT_HEIGHT, window.innerHeight - BOTTOM_GAP);
+  return {
+    x: Math.max(MARGIN, Math.min(point.x, window.innerWidth - width - MARGIN)),
+    y: Math.max(MARGIN, Math.min(point.y, window.innerHeight - height - MARGIN)),
+  };
+}
+
+let dragging = false;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+function startDrag(e: PointerEvent) {
+  if ((e.target as HTMLElement).closest('button')) return;
+  if (!panelEl.value) return;
+  const rect = panelEl.value.getBoundingClientRect();
+  dragging = true;
+  dragOffsetX = e.clientX - rect.left;
+  dragOffsetY = e.clientY - rect.top;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+
+function onDrag(e: PointerEvent) {
+  if (!dragging) return;
+  position.value = clampPosition({
+    x: e.clientX - dragOffsetX,
+    y: e.clientY - dragOffsetY,
+  });
+}
+
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  if (position.value) storage.set('agentPanelPosition', position.value);
+}
+
+function onResize() {
+  if (position.value) position.value = clampPosition(position.value);
+}
+
+onMounted(() => {
+  if (!position.value) position.value = defaultPosition();
+  window.addEventListener('resize', onResize);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize);
+  if (settingsSavedTimer) clearTimeout(settingsSavedTimer);
+});
 
 watch(
   () => agent.messages.length,
@@ -99,137 +290,382 @@ async function submit() {
   await sendMessage(text);
 }
 
-function openSettings() {
-  ui.closeAgentPanel();
-  window.dispatchEvent(new Event('agent-open-settings'));
+function sendSuggestion(text: string) {
+  input.value = '';
+  void sendMessage(text);
+}
+
+function toggleView() {
+  if (view.value === 'chat') {
+    settingsDraft.value = { ...agent.config };
+    settingsSaved.value = '';
+    view.value = 'settings';
+  } else {
+    view.value = 'chat';
+  }
+}
+
+function cancelSettings() {
+  settingsDraft.value = { ...agent.config };
+  view.value = 'chat';
+}
+
+function saveSettings() {
+  agent.patchConfig(settingsDraft.value);
+  settingsSaved.value = '已保存';
+  if (settingsSavedTimer) clearTimeout(settingsSavedTimer);
+  settingsSavedTimer = setTimeout(() => {
+    settingsSaved.value = '';
+    settingsSavedTimer = null;
+  }, 1600);
 }
 </script>
 
 <style scoped>
-.agent-backdrop {
+.agent-float {
   position: fixed;
-  inset: 0;
-  z-index: 1500;
-  background: rgba(25, 25, 25, 0.42);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-}
-
-.agent-panel {
-  width: min(92vw, 620px);
-  max-height: min(84vh, 720px);
+  z-index: 1700;
+  width: min(380px, calc(100vw - 24px));
+  height: min(520px, calc(100vh - 120px));
   display: flex;
   flex-direction: column;
   background: var(--surface-strong);
-  border: var(--stroke-control);
+  border: 2px solid var(--border-strong);
   border-radius: var(--radius-popover);
   box-shadow: 4px 4px 0 var(--shadow-ink);
   color: var(--ink);
   overflow: hidden;
+  backdrop-filter: blur(6px);
 }
 
-.agent-head-actions {
+.agent-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-bottom: 1px dashed var(--border-strong);
+  background: var(--bg-subtle, transparent);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.agent-header:active {
+  cursor: grabbing;
+}
+.agent-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--ui-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.agent-header-actions {
+  display: flex;
+  gap: 6px;
+}
+.agent-icon-btn {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.agent-icon-btn:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
 .agent-setup {
-  margin: 12px 16px;
-  padding: 12px;
-  border: 1px dashed var(--ink-soft);
+  margin: 12px;
+  padding: 14px;
+  border: 1px dashed var(--border-strong);
   border-radius: 8px;
+  background: var(--bg-subtle, transparent);
   font-family: var(--ui-font);
   font-size: 13px;
+  line-height: 1.6;
   color: var(--ink-soft);
 }
 .agent-setup p {
   margin: 0 0 10px;
 }
 
+.agent-settings {
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  font-family: var(--ui-font);
+}
+.agent-settings-title {
+  margin: 0 0 12px;
+  font-family: var(--ui-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.agent-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 10px 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.agent-field input {
+  width: 100%;
+  padding: 8px 10px;
+  border: var(--stroke-control);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--ui-font);
+  font-size: 13px;
+}
+.agent-settings-hint {
+  margin: 12px 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.agent-settings-actions {
+  display: flex;
+  gap: 8px;
+}
+.agent-settings-saved {
+  margin: 10px 0 0;
+  color: var(--accent-green-strong);
+  font-size: 12px;
+}
+
 .agent-messages {
   flex: 1;
   min-height: 0;
-  padding: 14px 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   font-family: var(--ui-font);
 }
 
-.agent-message {
+.agent-bubble-row {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 8px;
+}
+.agent-bubble-user {
+  justify-content: flex-end;
+}
+.agent-bubble-assistant {
+  justify-content: flex-start;
+}
+.agent-avatar {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-panel, transparent);
+  color: var(--accent);
+}
+.agent-bubble {
+  max-width: 82%;
+  padding: 8px 11px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+.agent-bubble-user .agent-bubble {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  border-radius: 12px 12px 4px 12px;
+}
+.agent-bubble-assistant .agent-bubble {
+  background: var(--surface);
+  border-radius: 12px 12px 12px 4px;
 }
 .agent-role {
-  font-size: 11px;
+  display: block;
+  margin-bottom: 3px;
   color: var(--ink-soft);
-  letter-spacing: 0.05em;
+  font-size: 10px;
+  letter-spacing: 0.04em;
 }
-.agent-content {
+.agent-text {
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.6;
-  padding: 9px 12px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-}
-.agent-message-user .agent-content {
-  background: var(--accent-soft, rgba(140, 170, 120, 0.14));
-}
-.agent-message-assistant .agent-content {
-  background: var(--surface, transparent);
 }
 
 .agent-tool {
-  font-size: 12px;
+  align-self: center;
+  max-width: 90%;
   color: var(--ink-soft);
+  font-size: 11px;
 }
 .agent-tool summary {
   cursor: pointer;
+  padding: 3px 9px;
+  border: 1px dashed var(--border-soft);
+  border-radius: 999px;
+  background: var(--bg-subtle, transparent);
 }
 .agent-tool pre {
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 140px;
+  max-height: 130px;
   overflow: auto;
-  padding: 8px;
   margin: 6px 0 0;
-  border: 1px dashed var(--border);
+  padding: 8px;
+  border: 1px dashed var(--border-soft);
   border-radius: 6px;
+  font-family: var(--ui-font);
+  font-size: 11px;
 }
 
-.agent-thinking,
-.agent-empty {
-  margin: 0;
+.agent-welcome {
+  margin: auto 0;
+  text-align: center;
   color: var(--ink-soft);
-  font-size: 13px;
+}
+.agent-welcome-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 50%;
+  color: var(--accent);
+}
+.agent-welcome-title {
+  margin: 10px 0 14px;
+  font-size: 14px;
+}
+.agent-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.agent-suggestion {
+  padding: 5px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--ui-font);
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-suggestion:hover {
+  background: var(--accent-soft);
+}
+
+.agent-thinking {
+  display: flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.agent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  animation: agentPulse 1s infinite ease-in-out;
+}
+.agent-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.agent-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes agentPulse {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-3px); }
 }
 
 .agent-compose {
   display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 12px 16px;
-  border-top: var(--stroke-control);
+  padding: 10px 12px;
+  border-top: 1px dashed var(--border-strong);
 }
 .agent-compose input {
   flex: 1;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border: var(--stroke-control);
   border-radius: 6px;
-  background: var(--surface, transparent);
+  background: var(--surface);
   color: var(--ink);
   font-family: var(--ui-font);
-  font-size: 14px;
+  font-size: 13px;
+}
+.agent-send,
+.agent-stop {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 11px;
+  cursor: pointer;
+}
+.agent-send:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .agent-error {
-  margin: 0 16px 12px;
+  margin: 0;
+  padding: 0 12px 10px;
   color: #c0392b;
   font-size: 12px;
+}
+
+.agent-fab {
+  position: fixed;
+  z-index: 1700;
+  width: 48px;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-strong);
+  color: var(--accent);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+  cursor: pointer;
+}
+.agent-fab-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-green);
 }
 </style>
