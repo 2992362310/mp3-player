@@ -267,6 +267,14 @@
 
   .sketch-icon {
     padding: 2px;
+    position: relative;
+  }
+
+  /* 扩大触控命中区，不改变视觉尺寸（目标约 36px+） */
+  .sketch-icon::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .sketch-icon-play {

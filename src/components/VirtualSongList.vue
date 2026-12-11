@@ -19,6 +19,7 @@
           :favorite="isFavorite(item.song)"
           :show-add-to-playlist="showAddToPlaylist"
           :removable="removable"
+          :remove-title="removeTitle"
           @play="emit('play', $event)"
           @toggle-favorite="emit('toggle-favorite', $event)"
           @toggle-play="emit('toggle-play')"
@@ -47,6 +48,8 @@ const props = withDefaults(
     isFavorite: (song: Song) => boolean;
     showAddToPlaylist?: boolean;
     removable?: boolean;
+    /** removable 按钮的提示文案 */
+    removeTitle?: string;
     /** 填满父级高度，由父级负责滚动区域 */
     fill?: boolean;
     /** 距离底部多少像素时触发懒加载 */
@@ -58,6 +61,7 @@ const props = withDefaults(
     loading: false,
     showAddToPlaylist: true,
     removable: false,
+    removeTitle: '从本地删除',
     fill: false,
     loadMoreThreshold: 140,
   },
@@ -100,12 +104,19 @@ function isCurrent(song: Song) {
   return isSameSong(props.currentSong, song);
 }
 
-function onScroll() {
-  if (!rootEl.value) return;
-  scrollTop.value = rootEl.value.scrollTop;
+let scrollRaf = 0;
 
-  const remain = rootEl.value.scrollHeight - (rootEl.value.scrollTop + rootEl.value.clientHeight);
-  if (remain <= props.loadMoreThreshold) emit('reach-end');
+function onScroll() {
+  // rAF 节流：滚动高频触发时每帧最多计算一次
+  if (scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0;
+    if (!rootEl.value) return;
+    scrollTop.value = rootEl.value.scrollTop;
+
+    const remain = rootEl.value.scrollHeight - (rootEl.value.scrollTop + rootEl.value.clientHeight);
+    if (remain <= props.loadMoreThreshold) emit('reach-end');
+  });
 }
 
 function measure() {
@@ -124,6 +135,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (scrollRaf) cancelAnimationFrame(scrollRaf);
   resizeObserver?.disconnect();
 });
 </script>

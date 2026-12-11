@@ -7,10 +7,14 @@ import { useAgentStore } from '../stores/agent';
 import { usePlayerStore } from '../stores/player';
 import { useSearchStore } from '../stores/search';
 import { useUIStore } from '../stores/ui';
+import { usePlaylistStore } from '../stores/playlist';
+import { useSleepTimerStore } from '../stores/sleepTimer';
+import { useStatsStore } from '../stores/stats';
 import { useAudio } from './useAudio';
 import { SkillRegistry } from '../core/ai/SkillRegistry';
 import { Agent } from '../core/ai/Agent';
 import type { AgentMessage, AgentSkill, AgentSkillContext } from '../core/ai/types';
+import type { Song } from '../core/sources/types';
 import {
   THEME_IDS,
   THEME_PRESETS,
@@ -25,6 +29,7 @@ import {
 import { OpenAICompatClient } from '../services/OpenAICompatClient';
 
 let controller: AbortController | null = null;
+let runId = 0;
 
 const skillRegistry = new SkillRegistry();
 
@@ -176,10 +181,43 @@ function describeUi(ui: AgentSkillContext['ui']): string {
   ].join('；') + '。';
 }
 
+function songListResult(keyword: string, sourceId: string, songs: Song[], total: number) {
+  return {
+    type: 'song_list',
+    keyword,
+    source: sourceId,
+    total,
+    items: songs.map((song, index) => ({
+      index: index + 1,
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album || '',
+      sourceId: song.sourceId,
+    })),
+  };
+}
+
+function playResult(keyword: string, song: Song | null) {
+  if (!song) return { type: 'play_result', ok: false, keyword, message: `没有找到「${keyword}」相关的歌曲` };
+  return {
+    type: 'play_result',
+    ok: true,
+    keyword,
+    song: {
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      sourceId: song.sourceId,
+    },
+  };
+}
+
 function registerBuiltinSkills() {
   skillRegistry.register({
     name: 'search_songs',
-    description: '按关键词搜索歌曲，返回歌曲名、歌手和音源。用户想找歌、查歌时调用。',
+    description: '按关键词搜索歌曲，返回 JSON 歌曲列表（type=song_list，items 是歌曲数组）。用户想找歌、查歌、看列表时调用；同一轮对话最多调用一次。',
+    dedupe: true,
     parameters: {
       type: 'object',
       properties: {
@@ -189,20 +227,19 @@ function registerBuiltinSkills() {
     },
     execute: async (args, context) => {
       const keyword = String(args.keyword || '').trim();
-      if (!keyword) return '关键词不能为空';
-      await context.actions.searchSongs(keyword);
+      if (!keyword) return JSON.stringify({ type: 'error', message: '关键词不能为空' });
+      await context.actions.searchSongs(keyword, context.signal);
       context.actions.revealResults();
       const songs = context.search.filteredResults.slice(0, 10);
-      if (songs.length === 0) return `没有找到与「${keyword}」相关的歌曲`;
-      return songs
-        .map((song, index) => `${index + 1}. ${song.title} - ${song.artist} [${song.sourceId}]`)
-        .join('\n');
+      return JSON.stringify(
+        songListResult(keyword, context.search.sourceId, songs, context.search.filteredResults.length),
+      );
     },
   });
 
   skillRegistry.register({
     name: 'play_song',
-    description: '搜索关键词并播放最匹配的一首歌。用户说“播放某某歌”时调用。',
+    description: '直接搜索并播放最匹配的一首歌，返回 JSON 播放结果。用户说“播放某某歌”时调用；不要同时调用 search_songs。',
     parameters: {
       type: 'object',
       properties: {
@@ -212,14 +249,15 @@ function registerBuiltinSkills() {
     },
     execute: async (args, context) => {
       const keyword = String(args.keyword || '').trim();
-      if (!keyword) return '关键词不能为空';
-      await context.actions.searchSongs(keyword);
+      if (!keyword) return JSON.stringify({ type: 'error', message: '关键词不能为空' });
+      await context.actions.searchSongs(keyword, context.signal);
       context.actions.revealResults();
       const song = context.search.filteredResults[0];
-      if (!song) return `没有找到「${keyword}」相关的歌曲`;
-      context.search.markQueueFromSearch();
-      context.actions.playFromList(context.search.filteredResults, song);
-      return `已播放：${song.title} - ${song.artist}`;
+      if (song) {
+        context.search.markQueueFromSearch();
+        context.actions.playFromList(context.search.filteredResults, song);
+      }
+      return JSON.stringify(playResult(keyword, song));
     },
   });
 
@@ -328,6 +366,149 @@ function registerBuiltinSkills() {
   });
 
   skillRegistry.register({
+    name: 'list_favorites',
+    description: '列出用户收藏的歌曲。用户说“我收藏了什么”“列出收藏”时调用。',
+    parameters: { type: 'object', properties: {} },
+    dedupe: true,
+    execute: (_args, context) => {
+      const songs = context.player.favorites.slice(0, 10);
+      return JSON.stringify(songListResult('我的收藏', context.search.sourceId, songs, context.player.favorites.length));
+    },
+  });
+
+  skillRegistry.register({
+    name: 'list_recent_plays',
+    description: '列出最近播放过的歌曲。用户说“最近听了什么”“播放历史”时调用。',
+    parameters: { type: 'object', properties: {} },
+    dedupe: true,
+    execute: (_args, context) => {
+      const songs = context.player.recentPlays.slice(0, 10);
+      return JSON.stringify(songListResult('最近播放', context.search.sourceId, songs, context.player.recentPlays.length));
+    },
+  });
+
+  skillRegistry.register({
+    name: 'manage_playlist',
+    description: '查看、创建歌单，把当前歌曲加入歌单，或播放指定歌单。用户说“我的歌单”“新建歌单”“把这首歌加入某某歌单”时调用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'create', 'add_current', 'play'],
+          description: '要执行的操作',
+        },
+        name: { type: 'string', description: 'create 时的歌单名称' },
+        playlistId: { type: 'string', description: 'add_current / play 时的歌单 ID' },
+      },
+      required: ['action'],
+    },
+    execute: (args, context) => {
+      const action = String(args.action || '');
+      if (action === 'list') {
+        return JSON.stringify({ type: 'playlist_list', items: context.playlists.items });
+      }
+      if (action === 'create') {
+        const name = String(args.name || '').trim();
+        if (!name) return JSON.stringify({ type: 'error', message: '歌单名称不能为空' });
+        const id = context.playlists.create(name);
+        return JSON.stringify(id
+          ? { type: 'playlist_result', ok: true, action, id, name }
+          : { type: 'error', message: '创建歌单失败' });
+      }
+      const playlistId = String(args.playlistId || '').trim();
+      if (!playlistId) return JSON.stringify({ type: 'error', message: '请提供歌单 ID' });
+      if (action === 'add_current') {
+        return JSON.stringify({
+          type: 'playlist_result',
+          ok: context.playlists.addCurrentSong(playlistId),
+          action,
+          playlistId,
+        });
+      }
+      if (action === 'play') {
+        return JSON.stringify({
+          type: 'playlist_result',
+          ok: context.playlists.play(playlistId),
+          action,
+          playlistId,
+        });
+      }
+      return JSON.stringify({ type: 'error', message: '不支持的操作，可用：list / create / add_current / play' });
+    },
+  });
+
+  skillRegistry.register({
+    name: 'set_sleep_timer',
+    description: '设置、关闭或查询睡眠定时。用户说“30 分钟后停止播放”“取消定时”时调用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['start', 'stop', 'status'],
+          description: '要执行的操作',
+        },
+        minutes: { type: 'number', enum: [15, 30, 60, 90], description: '定时分钟数' },
+      },
+      required: ['action'],
+    },
+    execute: (args, context) => {
+      const action = String(args.action || '');
+      if (action === 'start') {
+        const minutes = Number(args.minutes);
+        if (![15, 30, 60, 90].includes(minutes)) {
+          return JSON.stringify({ type: 'error', message: '请选择 15 / 30 / 60 / 90 分钟' });
+        }
+        context.sleepTimer.start(minutes);
+        return JSON.stringify({ type: 'sleep_timer', ok: true, minutes, remaining: context.sleepTimer.formattedRemaining });
+      }
+      if (action === 'stop') {
+        context.sleepTimer.stop();
+        return JSON.stringify({ type: 'sleep_timer', ok: true, stopped: true });
+      }
+      return JSON.stringify({
+        type: 'sleep_timer',
+        active: context.sleepTimer.active,
+        remaining: context.sleepTimer.formattedRemaining,
+      });
+    },
+  });
+
+  skillRegistry.register({
+    name: 'get_stats',
+    description: '查询听歌统计。用户说“我听了多少歌”“最近最常听谁”时调用。',
+    parameters: { type: 'object', properties: {} },
+    dedupe: true,
+    execute: (_args, context) => JSON.stringify({
+      type: 'stats',
+      ...context.stats,
+    }),
+  });
+
+  skillRegistry.register({
+    name: 'get_lyrics',
+    description: '获取当前歌曲附近的歌词。用户说“现在唱到哪句”“看看歌词”时调用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        lines: { type: 'number', description: '返回当前行前后各多少行，默认 4' },
+      },
+    },
+    dedupe: true,
+    execute: (args, context) => {
+      const around = Math.max(1, Math.min(10, Number(args.lines) || 4));
+      const lines = context.lyrics.lines;
+      const currentIndex = context.lyrics.currentIndex;
+      const start = Math.max(0, currentIndex - around);
+      const slice = lines
+        .slice(start, start + around * 2 + 1)
+        .map((line, idx) => ({ index: start + idx + 1, ...line }));
+      return JSON.stringify({ type: 'lyrics', currentIndex: currentIndex + 1, total: lines.length, lines: slice });
+    },
+  });
+
+  skillRegistry.register({
     name: 'control_playback',
     description: '控制播放：播放、暂停、切换播放状态、下一首、上一首。',
     parameters: {
@@ -372,12 +553,22 @@ export function useAgent() {
   const player = usePlayerStore();
   const search = useSearchStore();
   const uiStore = useUIStore();
+  const playlistStore = usePlaylistStore();
+  const sleepTimer = useSleepTimerStore();
+  const stats = useStatsStore();
   const { playFromList, playNext, playPrevious } = useAudio();
 
   function createContext(): AgentSkillContext {
+    const searchedKeywords = new Set<string>();
+    const signal = controller?.signal ?? undefined;
+    let revealed = false;
+
     return {
+      signal,
       player,
       search: {
+        keyword: search.keyword,
+        sourceId: search.currentSource,
         results: search.results,
         filteredResults: search.filteredResults,
         markQueueFromSearch: () => {
@@ -385,13 +576,94 @@ export function useAgent() {
         },
       },
       actions: {
-        searchSongs: (keyword) => search.searchSongs(keyword),
+        searchSongs: async (keyword, requestSignal) => {
+          const activeSignal = requestSignal ?? signal;
+          if (activeSignal?.aborted) return;
+          const normalized = keyword.trim().toLowerCase();
+          if (!normalized || searchedKeywords.has(normalized)) return;
+          if (search.keyword.trim().toLowerCase() === normalized && search.results.length > 0) {
+            searchedKeywords.add(normalized);
+            return;
+          }
+          if (activeSignal) {
+            activeSignal.addEventListener('abort', () => search.cancelActive(), { once: true });
+          }
+          await search.searchSongs(keyword);
+          searchedKeywords.add(normalized);
+        },
         playFromList,
         playNext,
         playPrevious,
         togglePlay: () => player.togglePlay(),
         revealResults: () => {
+          if (revealed || signal?.aborted) return;
+          revealed = true;
           window.dispatchEvent(new Event('agent-show-results'));
+        },
+      },
+      playlists: {
+        items: playlistStore.playlists.map((item) => ({
+          id: item.id,
+          name: item.name,
+          count: item.songs.length,
+        })),
+        create: (name) => playlistStore.createPlaylist(name)?.id ?? null,
+        addCurrentSong: (playlistId) => {
+          const song = player.currentSong;
+          return song ? playlistStore.addSongToPlaylist(playlistId, song) : false;
+        },
+        play: (playlistId) => {
+          const target = playlistStore.playlists.find((item) => item.id === playlistId);
+          if (!target || target.songs.length === 0) return false;
+          playlistStore.openPlaylist(playlistId);
+          playFromList(target.songs, target.songs[0]);
+          return true;
+        },
+      },
+      sleepTimer: {
+        get active() {
+          return sleepTimer.active;
+        },
+        get formattedRemaining() {
+          return sleepTimer.formattedRemaining;
+        },
+        start: (minutes) => sleepTimer.start(minutes),
+        stop: () => sleepTimer.stop(),
+      },
+      stats: {
+        get totalPlays() {
+          return stats.totalPlays;
+        },
+        get totalHours() {
+          return stats.totalHours;
+        },
+        get uniqueSongs() {
+          return stats.uniqueSongs;
+        },
+        get uniqueArtists() {
+          return stats.uniqueArtists;
+        },
+        get topSongs() {
+          return stats.topSongs.map((item) => ({
+            title: item.title,
+            artist: item.artist,
+            count: item.count,
+          }));
+        },
+        get topArtists() {
+          return stats.topArtists.map((item) => ({ name: item.name, count: item.count }));
+        },
+      },
+      lyrics: {
+        get currentIndex() {
+          return player.currentLyricIndex;
+        },
+        get lines() {
+          return (player.lyric?.lines ?? []).map((line) => ({
+            time: line.time,
+            text: line.text,
+            ...(line.translation ? { translation: line.translation } : {}),
+          }));
         },
       },
       ui: {
@@ -418,7 +690,9 @@ export function useAgent() {
     }
     if (store.busy) return;
 
+    const currentRun = ++runId;
     controller = new AbortController();
+    const signal = controller.signal;
     store.busy = true;
     store.error = '';
 
@@ -432,23 +706,32 @@ export function useAgent() {
       const result = await agent.run(text, {
         history,
         systemPrompt: store.config.systemPrompt,
-        signal: controller.signal,
-        onPartial: (message) => store.patchLastAssistant(message),
-        onStep: (messages) => store.setMessages(messages),
+        signal,
+        onPartial: (message) => {
+          if (currentRun === runId) store.patchLastAssistant(message);
+        },
+        onStep: (messages) => {
+          if (currentRun === runId) store.setMessages(messages);
+        },
       });
-      store.setMessages(result.messages);
+      if (currentRun === runId) store.setMessages(result.messages);
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') {
+      if (currentRun === runId && (e as Error).name !== 'AbortError') {
         store.error = (e as Error).message || '请求失败';
       }
     } finally {
-      store.busy = false;
-      controller = null;
+      if (currentRun === runId) {
+        store.busy = false;
+        controller = null;
+      }
     }
   }
 
   function abort(): void {
+    runId += 1;
     controller?.abort();
+    controller = null;
+    store.busy = false;
   }
 
   function clear(): void {

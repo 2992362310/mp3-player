@@ -76,10 +76,12 @@ export function probeDuration(blob: Blob): Promise<number | undefined> {
     const url = URL.createObjectURL(blob);
     const audio = new Audio();
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const finish = (duration?: number) => {
       if (settled) return;
       settled = true;
+      if (timer !== null) clearTimeout(timer);
       URL.revokeObjectURL(url);
       audio.removeAttribute('src');
       audio.load();
@@ -92,7 +94,7 @@ export function probeDuration(blob: Blob): Promise<number | undefined> {
       finish(Number.isFinite(d) && d > 0 ? d : undefined);
     };
     audio.onerror = () => finish(undefined);
-    setTimeout(() => finish(undefined), 8000);
+    timer = setTimeout(() => finish(undefined), 8000);
     audio.src = url;
   });
 }

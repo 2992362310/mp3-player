@@ -17,8 +17,10 @@ export function shouldHandleGlobalKey(
   e: Pick<KeyboardEvent, 'defaultPrevented' | 'target'>,
 ): boolean {
   if (e.defaultPrevented) return false;
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  return tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT';
+  const el = e.target as HTMLElement | null;
+  if (!el) return true;
+  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return false;
+  return !el.closest?.('button, a, [role="button"]');
 }
 
 export function useKeyboard() {

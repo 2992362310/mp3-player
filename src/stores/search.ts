@@ -136,6 +136,15 @@ export const useSearchStore = defineStore('search', () => {
     return gen !== searchGen;
   }
 
+  /** 取消当前搜索并让在途结果失效，避免清空后旧结果复活 */
+  function cancelActive() {
+    searchAbort?.abort();
+    searchAbort = null;
+    searchGen += 1;
+    loading.value = false;
+    isLoadingMore.value = false;
+  }
+
   function makeQueryKey(kw: string, scope: string) {
     return `${scope || '__all__'}::${normalizeKeyword(kw)}`;
   }
@@ -579,6 +588,7 @@ export const useSearchStore = defineStore('search', () => {
     enabledSources,
     loadSources,
     searchSongs,
+    cancelActive,
     loadMore,
     switchSource,
     setSourceEnabled,

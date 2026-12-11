@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { shouldHandleGlobalKey } from './useKeyboard';
 
 function event(
-  init: { defaultPrevented?: boolean; tagName?: string } = {},
+  init: { defaultPrevented?: boolean; tagName?: string; closest?: boolean } = {},
 ): Pick<KeyboardEvent, 'defaultPrevented' | 'target'> {
   return {
     defaultPrevented: init.defaultPrevented ?? false,
     target: init.tagName
-      ? ({ tagName: init.tagName } as unknown as EventTarget)
+      ? ({
+          tagName: init.tagName,
+          closest: () => (init.closest ? {} : null),
+        } as unknown as EventTarget)
       : null,
   };
 }
@@ -28,12 +31,13 @@ describe('shouldHandleGlobalKey', () => {
     expect(shouldHandleGlobalKey(event({ defaultPrevented: true }))).toBe(false);
     expect(
       shouldHandleGlobalKey(
-        event({ defaultPrevented: true, tagName: 'BUTTON' }),
+        event({ defaultPrevented: true, tagName: 'BUTTON', closest: true }),
       ),
     ).toBe(false);
   });
 
-  it('按钮上未被处理的按键仍可触发全局播放/暂停', () => {
-    expect(shouldHandleGlobalKey(event({ tagName: 'BUTTON' }))).toBe(true);
+  it('按钮与链接上的按键不触发全局快捷键，避免重复操作', () => {
+    expect(shouldHandleGlobalKey(event({ tagName: 'BUTTON', closest: true }))).toBe(false);
+    expect(shouldHandleGlobalKey(event({ tagName: 'A', closest: true }))).toBe(false);
   });
 });

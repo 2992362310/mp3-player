@@ -305,12 +305,15 @@ export function useAudio() {
 
   /** 恢复上次播放（不自动播放，符合浏览器策略） */
   async function restoreLastSession() {
-    if (state.restoring) return;
-    const session = player.restoreSession();
+    // 用户一旦发起过播放，就不再用旧会话覆盖当前状态
+    if (state.restoring || state.playGeneration > 0) return;
+    const session = player.readSession();
     if (!session) return;
 
     state.restoring = true;
     const generation = ++state.playGeneration;
+    // 同步应用会话状态，确保在 await 前完成，避免与用户操作交错
+    player.applySession(session);
     try {
       const url = await player.resolvePlayUrl(session.song);
       if (generation !== state.playGeneration || !url) return;

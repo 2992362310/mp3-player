@@ -13,6 +13,13 @@ const QUALITY_ORDER: AudioQuality[] = ['lossless', 'high', 'medium', 'low'];
 const HISTORY_LIMIT = 50;
 const SESSION_SAVE_INTERVAL = 4000;
 
+interface PlaybackSession {
+  song: Song;
+  queue: Song[];
+  index: number;
+  time: number;
+}
+
 function safeGetSongs(key: string): Song[] {
   const val = storage.get<Song[]>(key, []);
   return Array.isArray(val) ? val : [];
@@ -101,12 +108,7 @@ export const usePlayerStore = defineStore('player', () => {
     });
   }
 
-  function restoreSession(): {
-    song: Song;
-    queue: Song[];
-    index: number;
-    time: number;
-  } | null {
+  function readSession(): PlaybackSession | null {
     const session = storage.get<{
       queue?: Song[];
       currentSong?: Song | null;
@@ -118,16 +120,26 @@ export const usePlayerStore = defineStore('player', () => {
       return null;
     }
 
-    queue.value = session.queue;
-    currentSong.value = session.currentSong;
-    currentIndex.value = session.currentIndex ?? 0;
-    currentTime.value = Math.max(0, session.currentTime || 0);
     return {
       song: session.currentSong,
       queue: session.queue,
-      index: currentIndex.value,
-      time: currentTime.value,
+      index: Math.max(0, session.currentIndex ?? 0),
+      time: Math.max(0, session.currentTime || 0),
     };
+  }
+
+  function applySession(session: PlaybackSession) {
+    queue.value = session.queue;
+    currentSong.value = session.song;
+    currentIndex.value = session.index;
+    currentTime.value = session.time;
+  }
+
+  function restoreSession(): PlaybackSession | null {
+    const session = readSession();
+    if (!session) return null;
+    applySession(session);
+    return session;
   }
 
   const progress = computed(() =>
@@ -295,6 +307,6 @@ export const usePlayerStore = defineStore('player', () => {
     playSong, resolvePlayUrl, togglePlay, setPlaying, setError, clearError,
     setVolume, toggleMute, togglePlayMode, setPreferredQuality,
     updateTime, loadLyric, formatTime,
-    addToHistory, clearRecentPlays, persistSession, restoreSession,
+    addToHistory, clearRecentPlays, persistSession, readSession, applySession, restoreSession,
   };
 });

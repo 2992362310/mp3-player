@@ -29,7 +29,7 @@
       v-if="removable"
       type="button"
       class="play-btn danger"
-      title="从本地删除"
+      :title="removeTitle"
       @click.stop="emit('remove', song)"
     >
       <SketchIcon name="trash" :size="14" />
@@ -65,6 +65,8 @@ withDefaults(
     showAddToPlaylist?: boolean;
     showPlayButton?: boolean;
     removable?: boolean;
+    /** removable 按钮的提示文案，按使用场景定制 */
+    removeTitle?: string;
     /** 虚拟列表传入固定行高 */
     height?: number;
   }>(),
@@ -75,6 +77,7 @@ withDefaults(
     showAddToPlaylist: true,
     showPlayButton: true,
     removable: false,
+    removeTitle: '从本地删除',
   },
 );
 

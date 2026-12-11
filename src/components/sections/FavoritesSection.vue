@@ -230,31 +230,48 @@
         </div>
 
         <div v-else class="song-panel sketch-card sketch-card-ghost">
-          <SongRow
-            v-for="(song, idx) in playlists.activePlaylist.songs"
-            :key="`${song.sourceId}-${song.id}`"
-            :song="song"
-            :index="idx"
-            :current="isCurrent(song)"
-            :playing="player.isPlaying"
+          <VirtualSongList
+            v-if="playlists.activePlaylist.songs.length > 40"
+            fill
+            removable
+            remove-title="移出歌单"
+            :songs="playlists.activePlaylist.songs"
+            :current-song="player.currentSong"
+            :is-playing="player.isPlaying"
             :loading="player.loading"
-            :favorite="player.isFavorite(song)"
+            :is-favorite="player.isFavorite"
             :show-add-to-playlist="false"
-            :show-play-button="false"
             @play="playFromActive"
             @toggle-favorite="player.toggleFavorite"
-          >
-            <template #actions="{ song: rowSong }">
-              <button
-                type="button"
-                class="play-btn danger"
-                title="移出歌单"
-                @click.stop="playlists.removeSongFromPlaylist(playlists.activePlaylist!.id, rowSong)"
-              >
-                移出
-              </button>
-            </template>
-          </SongRow>
+            @remove="(song) => playlists.removeSongFromPlaylist(playlists.activePlaylist!.id, song)"
+          />
+          <template v-else>
+            <SongRow
+              v-for="(song, idx) in playlists.activePlaylist.songs"
+              :key="`${song.sourceId}-${song.id}`"
+              :song="song"
+              :index="idx"
+              :current="isCurrent(song)"
+              :playing="player.isPlaying"
+              :loading="player.loading"
+              :favorite="player.isFavorite(song)"
+              :show-add-to-playlist="false"
+              :show-play-button="false"
+              @play="playFromActive"
+              @toggle-favorite="player.toggleFavorite"
+            >
+              <template #actions="{ song: rowSong }">
+                <button
+                  type="button"
+                  class="play-btn danger"
+                  title="移出歌单"
+                  @click.stop="playlists.removeSongFromPlaylist(playlists.activePlaylist!.id, rowSong)"
+                >
+                  移出
+                </button>
+              </template>
+            </SongRow>
+          </template>
         </div>
       </section>
     </div>
@@ -271,6 +288,7 @@ import type { Song } from '../../core/sources/types';
 import { isSameSong } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
+import storage from '../../core/storage';
 
 const player = usePlayerStore();
 const playlists = usePlaylistStore();
@@ -369,8 +387,29 @@ function flashMessage(text: string, duration = 3000) {
   }, duration);
 }
 
+const BACKUP_EXTRA_KEYS = [
+  'recentPlays',
+  'listeningStats',
+  'appTheme',
+  'themeCustomize',
+  'globalBackgroundUrl',
+  'globalBackgroundOpacity',
+  'agentConfig',
+  'agentMessages',
+];
+
 function exportPlaylists() {
-  const json = playlists.exportData(player.favorites);
+  const agentConfig = storage.get<Record<string, unknown>>('agentConfig', {});
+  const json = playlists.exportData(player.favorites, {
+    recentPlays: player.recentPlays,
+    listeningStats: storage.get('listeningStats', null),
+    appTheme: storage.get('appTheme', 'paper'),
+    themeCustomize: storage.get('themeCustomize', null),
+    globalBackgroundUrl: storage.get('globalBackgroundUrl', ''),
+    globalBackgroundOpacity: storage.get('globalBackgroundOpacity', 0.28),
+    agentConfig: { ...agentConfig, apiKey: '' },
+    agentMessages: storage.get('agentMessages', []),
+  });
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -378,7 +417,7 @@ function exportPlaylists() {
   a.download = `tingge-playlists-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
-  flashMessage('已导出歌单文件');
+  flashMessage('已导出歌单与本地偏好（密钥不会导出）');
 }
 
 function importPlaylists() {
@@ -399,6 +438,14 @@ function onImportFile(e: Event) {
         `${result.songsAdded} 首歌`,
       ];
       if (favoritesAdded > 0) parts.push(`${favoritesAdded} 个收藏`);
+      let extrasRestored = 0;
+      for (const key of BACKUP_EXTRA_KEYS) {
+        if (key in (result.extras || {})) {
+          storage.set(key, result.extras[key]);
+          extrasRestored += 1;
+        }
+      }
+      if (extrasRestored > 0) parts.push(`${extrasRestored} 项偏好/统计（刷新后生效）`);
       flashMessage(`导入完成：${parts.join('，')}`, 5000);
     } catch (err) {
       flashMessage(err instanceof Error ? err.message : '导入失败', 5000);

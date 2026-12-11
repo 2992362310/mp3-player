@@ -4,7 +4,8 @@
     :class="lineClasses"
     @click="handleClick"
   >
-    {{ line.text || '· · ·' }}
+    <span class="lyrics-text">{{ line.text || '· · ·' }}</span>
+    <span v-if="line.translation" class="lyrics-translation">{{ line.translation }}</span>
   </p>
 </template>
 
@@ -58,6 +59,18 @@ function setLineRef(el: Element | ComponentPublicInstance | null) {
   cursor: pointer;
   transition: color 0.3s ease, transform 0.3s ease, opacity 0.3s ease, font-size 0.25s ease;
   text-align: center;
+}
+
+.lyrics-text,
+.lyrics-translation {
+  display: block;
+}
+
+.lyrics-translation {
+  margin-top: 2px;
+  font-size: 0.82em;
+  color: var(--ink-soft);
+  opacity: 0.86;
 }
 
 .lyrics-line.active {

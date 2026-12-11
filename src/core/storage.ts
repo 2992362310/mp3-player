@@ -25,14 +25,22 @@ export const storage = {
   },
 
   remove(key: string): void {
-    localStorage.removeItem(PREFIX + key);
+    try {
+      localStorage.removeItem(PREFIX + key);
+    } catch (e) {
+      console.error(`[Storage] 删除 ${key} 失败:`, e);
+    }
   },
 
   clear(): void {
-    const keys = Object.keys(localStorage);
-    keys.forEach((k) => {
-      if (k.startsWith(PREFIX)) localStorage.removeItem(k);
-    });
+    try {
+      const keys = Object.keys(localStorage);
+      keys.forEach((k) => {
+        if (k.startsWith(PREFIX)) localStorage.removeItem(k);
+      });
+    } catch (e) {
+      console.error('[Storage] 清空失败:', e);
+    }
   },
 };
 

@@ -109,14 +109,15 @@ export const usePlaylistStore = defineStore('playlist', () => {
     addSongTarget.value = null;
   }
 
-  /** 导出所有歌单 + 收藏为 JSON */
-  function exportData(favorites: Song[]): string {
+  /** 导出歌单、收藏及可选的其他本地数据为 JSON */
+  function exportData(favorites: Song[], extras: Record<string, unknown> = {}): string {
     return JSON.stringify({
       app: 'tingge',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       playlists: playlists.value,
       favorites,
+      extras,
     }, null, 2);
   }
 
@@ -125,6 +126,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
     playlistsAdded: number;
     songsAdded: number;
     favorites: Song[];
+    extras: Record<string, unknown>;
   } {
     let parsed: unknown;
     try {
@@ -137,6 +139,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
       app?: string;
       playlists?: Array<Partial<UserPlaylist>>;
       favorites?: Song[];
+      extras?: Record<string, unknown>;
     };
 
     if (payload?.app !== 'tingge') {
@@ -177,6 +180,7 @@ export const usePlaylistStore = defineStore('playlist', () => {
       playlistsAdded,
       songsAdded,
       favorites: Array.isArray(payload.favorites) ? payload.favorites : [],
+      extras: payload.extras && typeof payload.extras === 'object' ? payload.extras : {},
     };
   }
 

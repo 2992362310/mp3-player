@@ -16,8 +16,12 @@ const MAX_TOOL_ROUNDS = 6;
 const DEFAULT_SYSTEM_PROMPT = [
   '你是一个音乐播放器的助手，用简洁友好的中文回答。',
   '你可以调用提供的工具来搜索歌曲、播放歌曲、控制播放或调整主题外观。',
-  '用户要求播放某首歌时，优先调用工具完成操作，再简要说明结果。',
+  '用户想找歌或看列表时只调用一次 search_songs；返回的是 JSON 歌曲列表，必须按 items 顺序逐条列出歌名和歌手。',
+  '用户要求播放某首歌时只调用 play_song，不要再单独搜索同一关键词。',
+  '同一轮对话里不要重复调用相同工具或相同关键词；工具结果不是歌曲列表时，不要把它当成列表回答。',
   '用户要求换主题、调颜色深度或调整背景透明度时，调用 set_theme 工具完成设置。',
+  '用户想看收藏、最近播放、歌单、听歌统计或歌词时，调用对应的查询工具并按工具返回的数据回答。',
+  '用户要定时停止播放或管理歌单时，调用 set_sleep_timer / manage_playlist 工具完成操作。',
   '不要编造工具未返回的歌曲信息。',
 ].join('\n');
 
@@ -48,6 +52,7 @@ export class Agent {
       { role: 'user', content: userInput },
     ];
     const tools = this.registry.toToolDefinitions();
+    const executedCalls = new Map<string, string>();
 
     for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
       if (options.signal?.aborted) {
@@ -66,26 +71,31 @@ export class Agent {
       }
 
       for (const call of calls) {
-        let content: string;
         const skill = this.registry.get(call.function.name);
-        if (!skill) {
-          content = `错误：未找到名为 ${call.function.name} 的工具`;
-        } else {
-          let args: Record<string, unknown> = {};
-          try {
-            const parsed = JSON.parse(call.function.arguments || '{}') as unknown;
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              args = parsed as Record<string, unknown>;
+        const callKey = `${call.function.name}:${call.function.arguments || '{}'}`;
+        let content = skill?.dedupe ? executedCalls.get(callKey) : undefined;
+
+        if (content === undefined) {
+          if (!skill) {
+            content = `错误：未找到名为 ${call.function.name} 的工具`;
+          } else {
+            let args: Record<string, unknown> = {};
+            try {
+              const parsed = JSON.parse(call.function.arguments || '{}') as unknown;
+              if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                args = parsed as Record<string, unknown>;
+              }
+            } catch {
+              args = {};
             }
-          } catch {
-            args = {};
+            try {
+              const output = await skill.execute(args, this.context);
+              content = typeof output === 'string' ? output : JSON.stringify(output);
+            } catch (e) {
+              content = `工具执行失败：${(e as Error).message || '未知错误'}`;
+            }
           }
-          try {
-            const output = await skill.execute(args, this.context);
-            content = typeof output === 'string' ? output : JSON.stringify(output);
-          } catch (e) {
-            content = `工具执行失败：${(e as Error).message || '未知错误'}`;
-          }
+          executedCalls.set(callKey, content);
         }
         messages.push({
           role: 'tool',

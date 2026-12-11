@@ -29,4 +29,23 @@ describe('parseLrc', () => {
   it('时间戳保留两位小数', () => {
     expect(parseLrc('[00:01.999]测试')).toEqual([{ time: 1.99, text: '测试' }]);
   });
+
+  it('翻译按时间匹配到主歌词行', () => {
+    const lines = parseLrc(
+      '[00:01.00]Hello\n[00:02.00]World',
+      '[00:01.00]你好\n[00:02.00]世界\n[00:09.00]无主句翻译',
+    );
+    expect(lines).toEqual([
+      { time: 1, text: 'Hello', translation: '你好' },
+      { time: 2, text: 'World', translation: '世界' },
+    ]);
+  });
+
+  it('翻译支持一行多时间戳', () => {
+    const lines = parseLrc(
+      '[00:01.00]Hello\n[00:03.00]Hello',
+      '[00:01.00][00:03.00]你好',
+    );
+    expect(lines.map((l) => l.translation)).toEqual(['你好', '你好']);
+  });
 });

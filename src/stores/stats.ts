@@ -75,6 +75,11 @@ export const useStatsStore = defineStore('stats', () => {
     storage.set(STORAGE_KEY, data.value);
   }
 
+  function resetStats() {
+    data.value = emptyStats();
+    persist();
+  }
+
   /** 记录一次播放（一首歌开始播放时调用） */
   function recordPlay(song: Song) {
     const key = songKey(song);
@@ -179,5 +184,6 @@ export const useStatsStore = defineStore('stats', () => {
     uniqueArtists,
     recordPlay,
     recordListenTime,
+    resetStats,
   };
 });

@@ -50,52 +50,6 @@ export interface Playlist {
 }
 
 /**
- * 歌手信息
- */
-export interface Artist {
-  /** 歌手ID */
-  id: string | number;
-  /** 歌手名称 */
-  name: string;
-  /** 头像 */
-  avatar?: string;
-  /** 简介 */
-  description?: string;
-  /** 歌曲数量 */
-  songCount?: number;
-  /** 专辑数量 */
-  albumCount?: number;
-  /** 音源ID */
-  sourceId: string;
-  /** 原始数据 */
-  raw?: Record<string, unknown>;
-}
-
-/**
- * 专辑信息
- */
-export interface Album {
-  /** 专辑ID */
-  id: string | number;
-  /** 专辑名称 */
-  title: string;
-  /** 歌手名称 */
-  artist: string;
-  /** 封面图片 */
-  cover?: string;
-  /** 发行时间 */
-  publishTime?: string;
-  /** 描述 */
-  description?: string;
-  /** 歌曲数量 */
-  trackCount?: number;
-  /** 音源ID */
-  sourceId: string;
-  /** 原始数据 */
-  raw?: Record<string, unknown>;
-}
-
-/**
  * 歌词信息
  */
 export interface Lyric {
@@ -275,41 +229,6 @@ export interface ISourcePlugin extends SourceConfig {
    * 获取推荐内容
    */
   getRecommend?(): Promise<Recommend>;
-
-  /**
-   * 获取排行榜列表
-   */
-  getRankings?(): Promise<Ranking[]>;
-
-  /**
-   * 获取排行榜详情
-   * @param rankingId 排行榜ID
-   */
-  getRankingDetail?(rankingId: string | number): Promise<Song[]>;
-
-  /**
-   * 获取歌单详情
-   * @param playlistId 歌单ID
-   */
-  getPlaylistDetail?(playlistId: string | number): Promise<Song[]>;
-
-  /**
-   * 获取歌手信息
-   * @param artistId 歌手ID
-   */
-  getArtistInfo?(artistId: string | number): Promise<Artist>;
-
-  /**
-   * 获取歌手歌曲
-   * @param artistId 歌手ID
-   */
-  getArtistSongs?(artistId: string | number): Promise<Song[]>;
-
-  /**
-   * 获取专辑信息
-   * @param albumId 专辑ID
-   */
-  getAlbumInfo?(albumId: string | number): Promise<Album>;
 
   /**
    * 获取专辑歌曲

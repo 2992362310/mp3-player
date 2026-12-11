@@ -12,6 +12,7 @@ import type {
   SearchParams,
 } from "./types";
 import { debug } from '../../utils/log';
+import { parseLrc } from '../local/parseLrc';
 import gdMusicApi, {
   type MusicSource,
   type MusicQuality,
@@ -261,52 +262,13 @@ export class GDMusicSource implements ISourcePlugin {
   }
 
   /**
-   * 解析歌词
+   * 解析歌词（复用统一 LRC 解析：支持一行多时间戳与翻译匹配）
    */
   private parseLyric(
     lyric: string,
     translation?: string,
   ): Array<{ time: number; text: string; translation?: string }> {
-    if (!lyric) return [];
-
-    const lines: Array<{ time: number; text: string; translation?: string }> =
-      [];
-    const lyricLines = lyric.split("\n");
-    const translationMap = new Map<number, string>();
-
-    // 解析翻译
-    if (translation) {
-      const transLines = translation.split("\n");
-      transLines.forEach((line) => {
-        const match = line.match(/\[(\d+):(\d+\.?\d*)\]/);
-        if (match) {
-          const time = parseInt(match[1]) * 60 + parseFloat(match[2]);
-          const text = line.replace(/\[\d+:\d+\.?\d*\]/, "").trim();
-          if (text) {
-            translationMap.set(Math.floor(time * 100) / 100, text);
-          }
-        }
-      });
-    }
-
-    // 解析歌词
-    lyricLines.forEach((line) => {
-      const match = line.match(/\[(\d+):(\d+\.?\d*)\]/);
-      if (match) {
-        const time = parseInt(match[1]) * 60 + parseFloat(match[2]);
-        const text = line.replace(/\[\d+:\d+\.?\d*\]/, "").trim();
-        if (text) {
-          const roundedTime = Math.floor(time * 100) / 100;
-          lines.push({
-            time: roundedTime,
-            text,
-            translation: translationMap.get(roundedTime),
-          });
-        }
-      }
-    });
-
-    return lines.sort((a, b) => a.time - b.time);
+    return parseLrc(lyric, translation);
   }
 }
 

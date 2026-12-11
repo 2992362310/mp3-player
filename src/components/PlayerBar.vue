@@ -53,8 +53,8 @@
             class="sketch-icon"
             :class="{ 'fav-on': player.currentSong && player.isFavorite(player.currentSong) }"
             :title="player.currentSong && player.isFavorite(player.currentSong) ? '取消喜欢' : '喜欢'"
+            :aria-label="player.currentSong && player.isFavorite(player.currentSong) ? '取消喜欢' : '喜欢'"
             :disabled="!player.currentSong"
-           
           >
             <SketchIcon
               name="heart"
@@ -67,12 +67,21 @@
             class="sketch-icon"
             :class="{ active: ui.showLyricPanel }"
             title="歌词 (L)"
+            aria-label="歌词"
             :disabled="!player.currentSong"
-           
           >
             <SketchIcon name="lyric" :size="17" />
           </button>
-          <button @click="player.togglePlayMode()" class="sketch-icon" :title="player.playModeLabel" :disabled="!player.currentSong">
+          <button
+            @click="showQueueMenu = !showQueueMenu"
+            class="sketch-icon"
+            :class="{ active: showQueueMenu }"
+            :title="`播放队列（${player.queue.length}）`"
+            aria-label="播放队列"
+          >
+            <SketchIcon name="music" :size="17" />
+          </button>
+          <button @click="player.togglePlayMode()" class="sketch-icon" :title="player.playModeLabel" :aria-label="player.playModeLabel" :disabled="!player.currentSong">
             <SketchIcon :name="modeIcon" :size="17" />
           </button>
           <!-- 睡眠定时 -->
@@ -82,7 +91,7 @@
               class="sketch-icon"
               :class="{ active: sleepTimer.active }"
               :title="sleepTimer.active ? `定时 ${sleepTimer.formattedRemaining}` : '睡眠定时'"
-             
+              :aria-label="sleepTimer.active ? `定时 ${sleepTimer.formattedRemaining}` : '睡眠定时'"
             >
               <SketchIcon name="clock" :size="17" />
             </button>
@@ -116,6 +125,42 @@
               </div>
             </Teleport>
           </div>
+          <Teleport to="body">
+            <div v-if="showQueueMenu" class="popover-overlay" @click="showQueueMenu = false" />
+            <div v-if="showQueueMenu" class="queue-popover">
+              <div class="queue-header">
+                <span>播放队列</span>
+                <button class="queue-close" title="关闭" @click="showQueueMenu = false">
+                  <SketchIcon name="x" :size="14" />
+                </button>
+              </div>
+              <p v-if="player.queue.length === 0" class="queue-empty">队列为空，去搜索或选择一首歌吧。</p>
+              <ol v-else class="queue-list">
+                <li
+                  v-for="(song, index) in player.queue"
+                  :key="`${song.sourceId}:${song.id}:${index}`"
+                  :class="['queue-item', index === player.currentIndex ? 'active' : '']"
+                >
+                  <button type="button" class="queue-song" @click="playQueueSong(index)">
+                    <span class="queue-index">{{ index + 1 }}</span>
+                    <span class="queue-meta">
+                      <strong>{{ song.title }}</strong>
+                      <small>{{ song.artist }} · {{ song.sourceId }}</small>
+                    </span>
+                  </button>
+                  <span class="queue-actions">
+                    <button type="button" :disabled="index === 0" title="上移" @click="moveQueueSong(index, -1)">↑</button>
+                    <button type="button" :disabled="index === player.queue.length - 1" title="下移" @click="moveQueueSong(index, 1)">↓</button>
+                    <button type="button" title="移除" @click="removeQueueSong(index)">×</button>
+                  </span>
+                </li>
+              </ol>
+              <div class="queue-footer">
+                <span>共 {{ player.queue.length }} 首 · 第 {{ player.currentIndex + 1 }} 首</span>
+                <button type="button" class="btn-action btn-action-sm" :disabled="!player.queue.length" @click="clearQueue">清空队列</button>
+              </div>
+            </div>
+          </Teleport>
         </div>
       </div>
 
@@ -127,7 +172,15 @@
             ref="progressEl"
             class="progress-container"
             :class="{ dragging: isDragging }"
+            role="slider"
+            tabindex="0"
+            aria-label="播放进度"
+            :aria-valuemin="0"
+            :aria-valuemax="Math.round(player.duration)"
+            :aria-valuenow="Math.round(player.currentTime)"
+            :aria-valuetext="player.formattedCurrentTime"
             @pointerdown="onPointerDown"
+            @keydown="onProgressKeydown"
           >
             <div class="progress-bar" :style="{ width: `${displayProgress}%` }"></div>
           </div>
@@ -157,12 +210,13 @@ import type { SketchIconName } from './icons/SketchIcon.vue';
 const player = usePlayerStore();
 const ui = useUIStore();
 const sleepTimer = useSleepTimerStore();
-const { playNext, playPrevious, seekTo } = useAudio();
+const { playNext, playPrevious, seekTo, playFromList } = useAudio();
 
 const progressEl = ref<HTMLElement | null>(null);
 const isDragging = ref(false);
 const dragProgress = ref(0);
 const showSleepMenu = ref(false);
+const showQueueMenu = ref(false);
 
 const displayProgress = computed(() =>
   isDragging.value ? dragProgress.value : player.progress,
@@ -188,6 +242,41 @@ watch(() => sleepTimer.active, (val) => {
 function startSleep(minutes: number) {
   sleepTimer.start(minutes);
   showSleepMenu.value = false;
+}
+
+function playQueueSong(index: number) {
+  const song = player.queue[index];
+  if (song) playFromList(player.queue, song);
+}
+
+function moveQueueSong(index: number, delta: number) {
+  const target = index + delta;
+  if (target < 0 || target >= player.queue.length) return;
+  const queue = player.queue.slice();
+  [queue[index], queue[target]] = [queue[target], queue[index]];
+  let currentIndex = player.currentIndex;
+  if (currentIndex === index) currentIndex = target;
+  else if (currentIndex === target) currentIndex = index;
+  player.setQueue(queue);
+  player.currentIndex = currentIndex;
+  player.persistSession();
+}
+
+function removeQueueSong(index: number) {
+  const queue = player.queue.filter((_song, i) => i !== index);
+  let currentIndex = player.currentIndex;
+  if (queue.length === 0) currentIndex = 0;
+  else if (index < currentIndex) currentIndex -= 1;
+  else if (index === currentIndex) currentIndex = Math.min(index, queue.length - 1);
+  player.setQueue(queue);
+  player.currentIndex = currentIndex;
+  player.persistSession();
+}
+
+function clearQueue() {
+  player.setQueue([]);
+  player.currentIndex = 0;
+  player.persistSession();
 }
 
 let errorTimer: ReturnType<typeof setTimeout> | null = null;
@@ -239,6 +328,19 @@ function onPointerDown(e: PointerEvent) {
   el.addEventListener('pointermove', onMove);
   el.addEventListener('pointerup', onUp);
   el.addEventListener('pointercancel', onUp);
+}
+
+function onProgressKeydown(e: KeyboardEvent) {
+  if (!player.currentSong || !player.duration) return;
+  const step = e.shiftKey ? 30 : 5;
+  let target: number | null = null;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') target = Math.max(0, player.currentTime - step);
+  else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') target = Math.min(player.duration, player.currentTime + step);
+  else if (e.key === 'Home') target = 0;
+  else if (e.key === 'End') target = player.duration;
+  else return;
+  e.preventDefault();
+  seekTo(target);
 }
 
 function toggleLyricPanel() {
@@ -436,6 +538,153 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+
+.queue-popover {
+  position: fixed;
+  bottom: calc(var(--player-h) + 10px + env(safe-area-inset-bottom, 0px));
+  right: 16px;
+  z-index: 1510;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - var(--player-h) - 80px));
+  display: flex;
+  flex-direction: column;
+  border: var(--stroke-control);
+  border-radius: var(--radius-popover);
+  background: var(--surface-strong);
+  box-shadow: 3px 3px 0 var(--shadow-ink);
+  padding: 12px;
+  animation: sleepPopIn 0.18s ease-out;
+}
+
+.queue-header,
+.queue-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--ui-font);
+  color: var(--ink);
+}
+
+.queue-header {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.queue-close {
+  display: flex;
+  padding: 2px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.queue-empty {
+  margin: 12px 0;
+  text-align: center;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.queue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px;
+  border-bottom: 1px dashed var(--line-soft);
+}
+
+.queue-item.active {
+  background: var(--accent-soft);
+  border-radius: 6px;
+}
+
+.queue-song {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+  font-family: var(--ui-font);
+}
+
+.queue-index {
+  min-width: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.queue-meta strong,
+.queue-meta small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.queue-meta small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.queue-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.queue-actions button {
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px var(--stroke-style-decor) var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.queue-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.queue-footer {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line-soft);
+  font-size: 12px;
+  color: var(--muted);
+}
 
 .btn-action-sm {
   padding: 4px 10px;

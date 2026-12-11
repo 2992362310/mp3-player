@@ -117,4 +117,98 @@ describe('OpenAICompatClient', () => {
     expect(result.message.content).toBe('你好');
     expect(result.finishReason).toBe('stop');
   });
+
+  it('流式 tool_calls 分片拼装：name/arguments 分片累计并按 index 区分多个调用', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"search_","arguments":""}}]}}]}\n\n',
+          ),
+        );
+        controller.enqueue(
+          encoder.encode(
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"songs","arguments":"{\\"keyword\\""}}]}}]}\n\n',
+          ),
+        );
+        controller.enqueue(
+          encoder.encode(
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":\\"稻香\\"}"}}]}}]}\n\n',
+          ),
+        );
+        controller.enqueue(
+          encoder.encode(
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"control_playback","arguments":"{\\"action\\":\\"next\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n',
+          ),
+        );
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/event-stream' },
+        body,
+      })),
+    );
+
+    const client = new OpenAICompatClient({
+      baseUrl: 'https://example.com/v1',
+      apiKey: 'sk-test',
+      model: 'test-model',
+    });
+
+    const result = await client.chat([], [], undefined, () => {});
+
+    expect(result.finishReason).toBe('tool_calls');
+    expect(result.message.tool_calls).toEqual([
+      {
+        id: 'c1',
+        type: 'function',
+        function: { name: 'search_songs', arguments: '{"keyword":"稻香"}' },
+      },
+      {
+        id: 'c2',
+        type: 'function',
+        function: { name: 'control_playback', arguments: '{"action":"next"}' },
+      },
+    ]);
+  });
+
+  it('流式读取中途 abort 时抛出 AbortError', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('data: {"choices":[{"delta":{"content":"你"}}]}\n\n'),
+        );
+        // 不 close：模拟请求仍在进行中
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/event-stream' },
+        body,
+      })),
+    );
+
+    const client = new OpenAICompatClient({
+      baseUrl: 'https://example.com/v1',
+      apiKey: 'sk-test',
+      model: 'test-model',
+    });
+
+    const controller = new AbortController();
+    const promise = client.chat([], [], controller.signal, () => {});
+    controller.abort();
+
+    await expect(promise).rejects.toThrow('已取消');
+  });
 });

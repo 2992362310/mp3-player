@@ -155,7 +155,13 @@
 
     <!-- 弹窗：主题 / 快捷键 / 数据维护 -->
     <div v-if="activeModal" class="modal-backdrop" @click.self="closeModal">
-      <section class="modal-card modal-enter" role="dialog" :aria-label="modalTitle">
+      <section
+        ref="modalCard"
+        class="modal-card modal-enter"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="modalTitle"
+      >
         <header class="modal-header">
           <h3>{{ modalTitle }}</h3>
           <button type="button" class="modal-close" aria-label="关闭" @click="closeModal">×</button>
@@ -183,8 +189,12 @@
               <button class="btn-action" @click="clearRecentPlays">清空最近播放</button>
               <button class="btn-action" @click="showOnboarding">重新查看新手引导</button>
               <button class="btn-action" @click="resetPwaPrompt">重新显示安装提示</button>
+              <button class="btn-action" @click="clearFavorites">清空收藏</button>
+              <button class="btn-action" @click="clearPlaylists">清空歌单</button>
+              <button class="btn-action" @click="clearStats">清空听歌统计</button>
+              <button class="btn-action" @click="resetAllData">重置全部数据</button>
             </div>
-            <p class="setting-hint">不会删除收藏与播放设置。清空操作立即生效。</p>
+            <p class="setting-hint">清空操作立即生效且不可撤销，重要数据请先导出备份。</p>
             <p v-if="dataToast" class="data-toast" role="status">{{ dataToast }}</p>
           </template>
         </div>
@@ -199,12 +209,16 @@ import { useSearchStore } from '../../stores/search';
 import { usePlayerStore, type AudioQuality } from '../../stores/player';
 import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
-import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { usePlaylistStore } from '../../stores/playlist';
+import storage from '../../core/storage';
+import { useModalA11y } from '../../composables/useModalA11y';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 
 const search = useSearchStore();
 const player = usePlayerStore();
 const ui = useUIStore();
 const stats = useStatsStore();
+const playlists = usePlaylistStore();
 
 type ModalId = 'theme' | 'shortcuts' | 'data' | '';
 const activeModal = ref<ModalId>('');
@@ -227,21 +241,14 @@ function closeModal() {
   activeModal.value = '';
 }
 
-function onEscKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeModal();
-}
-
-watch(activeModal, (value, prev) => {
-  if (value && !prev) window.addEventListener('keydown', onEscKey);
-  else if (!value && prev) window.removeEventListener('keydown', onEscKey);
-});
+const modalCard = ref<HTMLElement | null>(null);
+useModalA11y(computed(() => !!activeModal.value), modalCard, closeModal);
 
 onMounted(() => {
   window.addEventListener('pwa-update-available', handleUpdateAvailable);
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onEscKey);
   window.removeEventListener('pwa-update-available', handleUpdateAvailable);
 });
 
@@ -294,6 +301,29 @@ function resetPwaPrompt() {
   // 横幅组件监听该事件：重置 storage 后会立即重新评估显示状态
   window.dispatchEvent(new Event('pwa-reset-prompt'));
   flashData('已重置，符合条件的设备会重新显示安装提示（部分浏览器需刷新页面）');
+}
+
+function clearFavorites() {
+  player.favorites = [];
+  storage.remove('favorites');
+  flashData('已清空收藏');
+}
+
+function clearPlaylists() {
+  playlists.playlists.slice().forEach((item) => playlists.deletePlaylist(item.id));
+  flashData('已清空全部自建歌单');
+}
+
+function clearStats() {
+  stats.resetStats();
+  flashData('已清空听歌统计');
+}
+
+function resetAllData() {
+  if (!window.confirm('确定重置全部本地数据吗？此操作不可撤销。')) return;
+  storage.clear();
+  flashData('已重置全部数据，即将重新加载');
+  window.setTimeout(() => window.location.reload(), 300);
 }
 
 /* ===== 应用更新 ===== */

@@ -66,22 +66,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,svg,ico,png,woff2}"],
         runtimeCaching: [
-          {
-            urlPattern: ({ url }) =>
-              url.origin === "https://music-api.gdstudio.xyz",
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "gd-music-api-cache",
-              networkTimeoutSeconds: 5,
-              expiration: {
-                maxEntries: 60,
-                maxAgeSeconds: 60 * 30,
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
+          // 注意：不缓存 GD 音乐 API 响应。空结果 / 限流响应也会是 HTTP 200，
+          // SW 层无法区分内容，缓存会绕过应用层“不缓存空结果”的保护
           {
             urlPattern: ({ request }) => request.destination === "font",
             handler: "CacheFirst",

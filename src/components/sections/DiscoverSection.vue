@@ -121,6 +121,35 @@
         <p class="empty-sub">在顶部输入歌名或歌手，按回车开始搜索</p>
       </div>
 
+      <div v-if="recentPickSongs.length > 0 || topSongPicks.length > 0" class="empty-picks">
+        <p class="empty-history-title">为你推荐</p>
+        <div v-if="recentPickSongs.length > 0" class="empty-pick-list">
+          <button
+            v-for="song in recentPickSongs"
+            :key="`recent-${song.sourceId}-${song.id}`"
+            type="button"
+            class="empty-pick-item"
+            :title="`播放 ${song.title}`"
+            @click="playFromList(player.recentPlays, song)"
+          >
+            <SketchIcon name="play" :size="14" />
+            <span>{{ song.title }}</span>
+          </button>
+        </div>
+        <div v-if="topSongPicks.length > 0" class="empty-history-chips">
+          <button
+            v-for="song in topSongPicks"
+            :key="`top-${song.key}`"
+            type="button"
+            class="history-chip"
+            :title="`搜索 ${song.title}`"
+            @click="searchTopSong(song)"
+          >
+            {{ song.title }}
+          </button>
+        </div>
+      </div>
+
       <div v-if="recentHistory.length > 0" class="empty-history">
         <p class="empty-history-title">最近搜索</p>
         <div class="empty-history-chips">
@@ -155,10 +184,12 @@ import { isSameSong, songKey } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
 import { useSearchStore } from '../../stores/search';
+import { useStatsStore } from '../../stores/stats';
 
 const player = usePlayerStore();
 const playlists = usePlaylistStore();
 const search = useSearchStore();
+const stats = useStatsStore();
 const { playFromList } = useAudio();
 
 const loadMoreSentinel = ref<HTMLElement | null>(null);
@@ -171,6 +202,12 @@ const showResultsPanel = computed(
 );
 
 const recentHistory = computed(() => search.searchHistory.slice(0, 8));
+const recentPickSongs = computed(() => player.recentPlays.slice(0, 5));
+const topSongPicks = computed(() => stats.topSongs.slice(0, 5));
+
+function searchTopSong(song: { title: string; artist: string }) {
+  void search.searchSongs(`${song.title} ${song.artist}`.trim());
+}
 
 async function searchFromHistory(item: SearchHistoryItem) {
   if (item.source && search.enabledSources.some((s) => s.id === item.source)) {
@@ -312,6 +349,7 @@ watch(
 );
 
 function backToDiscover() {
+  search.cancelActive();
   search.queueFromSearch = false;
   search.error = '';
   search.keyword = '';
@@ -494,6 +532,40 @@ onMounted(() => {
   font-family: var(--ui-font);
   font-size: 14px;
   color: var(--muted);
+}
+
+.empty-picks {
+  max-width: 520px;
+  width: 100%;
+}
+
+.empty-pick-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.empty-pick-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  padding: 6px 12px;
+  border: 1px var(--stroke-style-decor) var(--border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.empty-pick-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .empty-history {

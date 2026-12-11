@@ -56,8 +56,33 @@ export interface AgentChatClient {
   ): Promise<ChatCompletionResult>;
 }
 
+export interface AgentPlaylistSummary {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface AgentSongStat {
+  title: string;
+  artist: string;
+  count: number;
+}
+
+export interface AgentArtistStat {
+  name: string;
+  count: number;
+}
+
+export interface AgentLyricLine {
+  time: number;
+  text: string;
+  translation?: string;
+}
+
 /** skill 执行时可访问的播放器能力 */
 export interface AgentSkillContext {
+  /** 当前运行取消信号，skill 内发起的副作用应尊重该信号 */
+  signal?: AbortSignal;
   player: {
     currentSong: Song | null;
     isPlaying: boolean;
@@ -68,19 +93,45 @@ export interface AgentSkillContext {
     toggleFavorite(song: Song): void;
   };
   search: {
+    keyword: string;
+    sourceId: string;
     results: Song[];
     filteredResults: Song[];
     /** 标记当前播放队列来自搜索结果，触底加载的新歌才会接进去 */
     markQueueFromSearch(): void;
   };
   actions: {
-    searchSongs(keyword: string): Promise<void>;
+    searchSongs(keyword: string, signal?: AbortSignal): Promise<void>;
     playFromList(songs: Song[], song: Song): void;
     playNext(): void;
     playPrevious(): void;
     togglePlay(): void;
     /** 搜索后切到发现页展示结果 */
     revealResults(): void;
+  };
+  playlists: {
+    items: AgentPlaylistSummary[];
+    create(name: string): string | null;
+    addCurrentSong(playlistId: string): boolean;
+    play(playlistId: string): boolean;
+  };
+  sleepTimer: {
+    active: boolean;
+    formattedRemaining: string;
+    start(minutes: number): void;
+    stop(): void;
+  };
+  stats: {
+    totalPlays: number;
+    totalHours: number;
+    uniqueSongs: number;
+    uniqueArtists: number;
+    topSongs: AgentSongStat[];
+    topArtists: AgentArtistStat[];
+  };
+  lyrics: {
+    currentIndex: number;
+    lines: AgentLyricLine[];
   };
   /** skill 执行时可访问的界面与主题能力 */
   ui: {
@@ -99,5 +150,7 @@ export interface AgentSkill {
   description: string;
   /** JSON Schema，按 OpenAI function calling 格式填写 */
   parameters: Record<string, unknown>;
+  /** 查询类工具可开启同轮同参复用；控制类工具必须保持 false */
+  dedupe?: boolean;
   execute(args: Record<string, unknown>, context: AgentSkillContext): Promise<string> | string;
 }

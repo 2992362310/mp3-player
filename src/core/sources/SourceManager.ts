@@ -10,17 +10,11 @@ import { debug } from '../../utils/log';
 type AudioQuality = 'low' | 'medium' | 'high' | 'lossless';
 const QUALITY_FALLBACK: AudioQuality[] = ['high', 'medium', 'low'];
 
-/** 保证最终会尝试到 low，减少“搜得到却播不了”；最多 3 档，避免打满限流 */
-function ensureQualityFallback(qualities: AudioQuality[]): AudioQuality[] {
-  const seen = new Set<AudioQuality>();
-  const ordered: AudioQuality[] = [];
-  for (const q of [...qualities, ...QUALITY_FALLBACK]) {
-    if (seen.has(q)) continue;
-    seen.add(q);
-    ordered.push(q);
-    if (ordered.length >= 3) break;
-  }
-  return ordered;
+/** 保留前两档首选音质，并确保最终尝试 low；最多 3 档，避免打满限流 */
+export function ensureQualityFallback(qualities: AudioQuality[]): AudioQuality[] {
+  const unique = new Set<AudioQuality>([...qualities, ...QUALITY_FALLBACK]);
+  const preferred = [...unique].filter((q) => q !== 'low').slice(0, 2);
+  return [...preferred, 'low'];
 }
 
 class SourceManager {

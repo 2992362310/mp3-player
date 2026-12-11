@@ -123,7 +123,7 @@
           <div v-if="message.role === 'tool'" class="agent-tool">
             <details>
               <summary>{{ message.name ? `工具：${message.name}` : '工具结果' }}</summary>
-              <pre>{{ message.content }}</pre>
+              <pre>{{ toolDisplay(message) }}</pre>
             </details>
           </div>
           <div
@@ -369,6 +369,43 @@ function displayContent(message: AgentMessage): string {
     return `调用工具：${message.tool_calls.map((call) => call.function.name).join('、')}`;
   }
   return '';
+}
+
+function toolDisplay(message: AgentMessage): string {
+  const content = message.content || '';
+  if (message.name !== 'search_songs' && message.name !== 'play_song') return content;
+
+  try {
+    const data = JSON.parse(content) as {
+      type?: string;
+      keyword?: string;
+      total?: number;
+      items?: Array<{ title: string; artist: string; sourceId?: string }>;
+      ok?: boolean;
+      song?: { title: string; artist: string } | null;
+      message?: string;
+    };
+
+    if (data.type === 'song_list' && Array.isArray(data.items)) {
+      if (data.items.length === 0) return `没有找到与「${data.keyword || ''}」相关的歌曲`;
+      const list = data.items
+        .map((song, index) => `${index + 1}. ${song.title} - ${song.artist}${song.sourceId ? ` [${song.sourceId}]` : ''}`)
+        .join('\n');
+      const more = typeof data.total === 'number' && data.total > data.items.length
+        ? `\n共 ${data.total} 首，展示前 ${data.items.length} 首。`
+        : '';
+      return `${list}${more}`;
+    }
+
+    if (data.type === 'play_result') {
+      if (data.ok && data.song) return `已播放：${data.song.title} - ${data.song.artist}`;
+      return data.message || '播放失败';
+    }
+  } catch {
+    return content;
+  }
+
+  return content;
 }
 
 async function submit() {

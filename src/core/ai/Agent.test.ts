@@ -12,6 +12,7 @@ import type {
 
 function makeContext(): AgentSkillContext {
   return {
+    signal: undefined,
     player: {
       currentSong: null,
       isPlaying: false,
@@ -22,6 +23,8 @@ function makeContext(): AgentSkillContext {
       toggleFavorite: vi.fn(),
     },
     search: {
+      keyword: '',
+      sourceId: 'netease',
       results: [],
       filteredResults: [],
       markQueueFromSearch: vi.fn(),
@@ -33,6 +36,30 @@ function makeContext(): AgentSkillContext {
       playPrevious: vi.fn(),
       togglePlay: vi.fn(),
       revealResults: vi.fn(),
+    },
+    playlists: {
+      items: [],
+      create: vi.fn(() => 'pl_test'),
+      addCurrentSong: vi.fn(() => true),
+      play: vi.fn(() => true),
+    },
+    sleepTimer: {
+      active: false,
+      formattedRemaining: '0 分钟',
+      start: vi.fn(),
+      stop: vi.fn(),
+    },
+    stats: {
+      totalPlays: 0,
+      totalHours: 0,
+      uniqueSongs: 0,
+      uniqueArtists: 0,
+      topSongs: [],
+      topArtists: [],
+    },
+    lyrics: {
+      currentIndex: 0,
+      lines: [],
     },
     ui: {
       theme: 'paper',
@@ -147,6 +174,72 @@ describe('Agent', () => {
       content: 'pong',
     });
     expect(result.answer).toBe('完成');
+  });
+
+  it('同一轮内重复的工具调用只执行一次', async () => {
+    const execute = vi.fn(() => 'ok');
+    const registry = new SkillRegistry();
+    registry.register({
+      name: 'ping',
+      description: '',
+      parameters: { type: 'object' },
+      dedupe: true,
+      execute,
+    });
+
+    let index = 0;
+    const responses: ChatCompletionResult[] = [
+      {
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [toolCall('c1', 'ping', {}), toolCall('c2', 'ping', {})],
+        },
+        finishReason: 'tool_calls',
+      },
+      answer('完成'),
+    ];
+    const client: AgentChatClient = { chat: vi.fn(async () => responses[index++]) };
+    const agent = new Agent(client, registry, makeContext());
+
+    const result = await agent.run('ping twice');
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    const toolMessages = result.messages.filter((m) => m.role === 'tool');
+    expect(toolMessages).toHaveLength(2);
+    expect(toolMessages.map((m) => m.content)).toEqual(['ok', 'ok']);
+    expect(result.answer).toBe('完成');
+  });
+
+  it('控制类工具同轮同参仍逐次执行', async () => {
+    const execute = vi.fn(() => 'ok');
+    const registry = new SkillRegistry();
+    registry.register({
+      name: 'next',
+      description: '',
+      parameters: { type: 'object' },
+      execute,
+    });
+
+    let index = 0;
+    const responses: ChatCompletionResult[] = [
+      {
+        message: {
+          role: 'assistant',
+          content: null,
+          tool_calls: [toolCall('c1', 'next', {}), toolCall('c2', 'next', {})],
+        },
+        finishReason: 'tool_calls',
+      },
+      answer('完成'),
+    ];
+    const client: AgentChatClient = { chat: vi.fn(async () => responses[index++]) };
+    const agent = new Agent(client, registry, makeContext());
+
+    const result = await agent.run('下一首，再下一首');
+
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(result.messages.filter((m) => m.role === 'tool')).toHaveLength(2);
   });
 
   it('未知 skill 返回错误但不中断流程', async () => {

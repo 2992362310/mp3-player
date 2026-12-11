@@ -4,7 +4,13 @@
     class="modal-backdrop"
     @click.self="playlist.closeAddToPlaylist()"
   >
-    <section class="modal-card modal-enter" role="dialog" aria-label="加入歌单">
+    <section
+      ref="modalCard"
+      class="modal-card modal-enter"
+      role="dialog"
+      aria-modal="true"
+      aria-label="加入歌单"
+    >
       <header class="modal-header">
         <h3>加入歌单</h3>
         <button type="button" class="modal-close" @click="playlist.closeAddToPlaylist()">×</button>
@@ -49,12 +55,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { usePlaylistStore } from '../stores/playlist';
+import { useModalA11y } from '../composables/useModalA11y';
 
 const playlist = usePlaylistStore();
 const newName = ref('');
 const toast = ref('');
+const modalCard = ref<HTMLElement | null>(null);
 
 watch(
   () => playlist.addSongTarget,
@@ -62,6 +70,12 @@ watch(
     newName.value = '';
     toast.value = '';
   },
+);
+
+useModalA11y(
+  computed(() => !!playlist.addSongTarget),
+  modalCard,
+  () => playlist.closeAddToPlaylist(),
 );
 
 function flash(msg: string) {
