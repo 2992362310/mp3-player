@@ -6,6 +6,7 @@
 import type {
   AgentChatClient,
   AgentMessage,
+  AgentPartialCallback,
   AgentSkillContext,
 } from './types';
 import type { SkillRegistry } from './SkillRegistry';
@@ -24,6 +25,7 @@ export interface AgentRunOptions {
   history?: AgentMessage[];
   systemPrompt?: string;
   signal?: AbortSignal;
+  onPartial?: AgentPartialCallback;
   onStep?: (messages: AgentMessage[]) => void;
 }
 
@@ -54,7 +56,7 @@ export class Agent {
         throw err;
       }
 
-      const reply = await this.client.chat(messages, tools, options.signal);
+      const reply = await this.client.chat(messages, tools, options.signal, options.onPartial);
       messages.push(reply.message);
       options.onStep?.(messages.slice());
 
@@ -85,9 +87,14 @@ export class Agent {
             content = `工具执行失败：${(e as Error).message || '未知错误'}`;
           }
         }
-        messages.push({ role: 'tool', tool_call_id: call.id, content });
+        messages.push({
+          role: 'tool',
+          tool_call_id: call.id,
+          name: skill?.name ?? call.function.name,
+          content,
+        });
+        options.onStep?.(messages.slice());
       }
-      options.onStep?.(messages.slice());
     }
 
     return { messages, answer: '工具调用次数已达上限，请换个说法再试。' };

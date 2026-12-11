@@ -4,7 +4,7 @@
       v-if="!ui.showAgentPanel || minimized"
       type="button"
       class="agent-fab"
-      :style="floatingStyle"
+      :style="fabStyle"
       title="拖动调整位置，点击展开 AI 助手"
       @pointerdown="startFabDrag"
       @pointermove="onFabDrag"
@@ -20,7 +20,7 @@
       v-else
       ref="panelEl"
       class="agent-float"
-      :style="floatingStyle"
+      :style="panelStyle"
       role="dialog"
       aria-label="AI 助手"
     >
@@ -122,11 +122,15 @@
         <template v-for="(message, index) in visibleMessages" :key="index">
           <div v-if="message.role === 'tool'" class="agent-tool">
             <details>
-              <summary>工具结果</summary>
+              <summary>{{ message.name ? `工具：${message.name}` : '工具结果' }}</summary>
               <pre>{{ message.content }}</pre>
             </details>
           </div>
-          <div v-else class="agent-bubble-row" :class="`agent-bubble-${message.role}`">
+          <div
+            v-else-if="message.role !== 'assistant' || displayContent(message)"
+            class="agent-bubble-row"
+            :class="`agent-bubble-${message.role}`"
+          >
             <span v-if="message.role === 'assistant'" class="agent-avatar">
               <SketchIcon name="sparkle" :size="14" />
             </span>
@@ -179,6 +183,7 @@ interface Position {
 const MARGIN = 12;
 const DEFAULT_WIDTH = 380;
 const DEFAULT_HEIGHT = 520;
+const FAB_SIZE = 48;
 const BOTTOM_GAP = 96;
 
 const ui = useUIStore();
@@ -190,6 +195,7 @@ const minimized = ref(false);
 const panelEl = ref<HTMLElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
 const position = ref<Position | null>(storage.get<Position | null>('agentPanelPosition', null));
+const fabPosition = ref<Position | null>(storage.get<Position | null>('agentFabPosition', null));
 const view = ref<'chat' | 'settings'>('chat');
 const settingsDraft = ref<AgentConfig>({ ...agent.config });
 const settingsSaved = ref('');
@@ -221,23 +227,39 @@ const canSend = computed(
   () => Boolean(input.value.trim()) && agent.configured && !agent.busy,
 );
 
+function panelSize(): { width: number; height: number } {
+  return {
+    width: panelEl.value?.offsetWidth ?? Math.min(DEFAULT_WIDTH, window.innerWidth - MARGIN * 2),
+    height: panelEl.value?.offsetHeight ?? Math.min(DEFAULT_HEIGHT, window.innerHeight - BOTTOM_GAP),
+  };
+}
+
 function defaultPosition(): Position {
-  const width = Math.min(DEFAULT_WIDTH, window.innerWidth - MARGIN * 2);
-  const height = Math.min(DEFAULT_HEIGHT, window.innerHeight - BOTTOM_GAP);
+  const { width, height } = panelSize();
   return {
     x: Math.max(MARGIN, window.innerWidth - width - MARGIN - 8),
     y: Math.max(MARGIN, window.innerHeight - height - BOTTOM_GAP),
   };
 }
 
-const floatingStyle = computed(() => {
+function defaultFabPosition(): Position {
+  return {
+    x: Math.max(MARGIN, window.innerWidth - FAB_SIZE - MARGIN - 8),
+    y: Math.max(MARGIN, window.innerHeight - FAB_SIZE - BOTTOM_GAP),
+  };
+}
+
+const panelStyle = computed(() => {
   const point = position.value ?? defaultPosition();
   return { left: `${point.x}px`, top: `${point.y}px` };
 });
 
-function clampPosition(point: Position): Position {
-  const width = panelEl.value?.offsetWidth ?? Math.min(DEFAULT_WIDTH, window.innerWidth - MARGIN * 2);
-  const height = panelEl.value?.offsetHeight ?? Math.min(DEFAULT_HEIGHT, window.innerHeight - BOTTOM_GAP);
+const fabStyle = computed(() => {
+  const point = fabPosition.value ?? defaultFabPosition();
+  return { left: `${point.x}px`, top: `${point.y}px` };
+});
+
+function clampPosition(point: Position, width: number, height: number): Position {
   return {
     x: Math.max(MARGIN, Math.min(point.x, window.innerWidth - width - MARGIN)),
     y: Math.max(MARGIN, Math.min(point.y, window.innerHeight - height - MARGIN)),
@@ -260,10 +282,11 @@ function startDrag(e: PointerEvent) {
 
 function onDrag(e: PointerEvent) {
   if (!dragging) return;
+  const { width, height } = panelSize();
   position.value = clampPosition({
     x: e.clientX - dragOffsetX,
     y: e.clientY - dragOffsetY,
-  });
+  }, width, height);
 }
 
 function endDrag() {
@@ -290,10 +313,10 @@ function onFabDrag(e: PointerEvent) {
   const dy = e.clientY - fabStartY;
   if (!fabMoved && Math.hypot(dx, dy) < FAB_DRAG_THRESHOLD) return;
   fabMoved = true;
-  position.value = clampPosition({
+  fabPosition.value = clampPosition({
     x: e.clientX - fabOffsetX,
     y: e.clientY - fabOffsetY,
-  });
+  }, FAB_SIZE, FAB_SIZE);
 }
 
 function endFabDrag(e: PointerEvent) {
@@ -301,15 +324,18 @@ function endFabDrag(e: PointerEvent) {
   fabDragging = false;
   const target = e.currentTarget as HTMLElement;
   if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId);
-  if (fabMoved && position.value) storage.set('agentPanelPosition', position.value);
+  if (fabMoved && fabPosition.value) storage.set('agentFabPosition', fabPosition.value);
 }
 
 function onResize() {
-  if (position.value) position.value = clampPosition(position.value);
+  const { width, height } = panelSize();
+  if (position.value) position.value = clampPosition(position.value, width, height);
+  if (fabPosition.value) fabPosition.value = clampPosition(fabPosition.value, FAB_SIZE, FAB_SIZE);
 }
 
 onMounted(() => {
   if (!position.value) position.value = defaultPosition();
+  if (!fabPosition.value) fabPosition.value = defaultFabPosition();
   window.addEventListener('resize', onResize);
   scrollToLatest();
 });

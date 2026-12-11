@@ -78,6 +78,18 @@
         </section>
 
         <section class="settings-section">
+          <h2>应用更新</h2>
+          <div class="sketch-card">
+            <div class="action-row">
+              <button type="button" class="btn-action" :disabled="updateChecking" @click="checkUpdate">
+                {{ updateChecking ? '检查中…' : '检查更新' }}
+              </button>
+              <span class="setting-hint update-check-hint">{{ updateCheckMessage || '手动检查网站是否有新版本' }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <h2>听歌统计</h2>
           <div class="sketch-card">
             <div class="stats-overview">
@@ -187,7 +199,7 @@ import { useSearchStore } from '../../stores/search';
 import { usePlayerStore, type AudioQuality } from '../../stores/player';
 import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 
 const search = useSearchStore();
 const player = usePlayerStore();
@@ -224,8 +236,13 @@ watch(activeModal, (value, prev) => {
   else if (!value && prev) window.removeEventListener('keydown', onEscKey);
 });
 
+onMounted(() => {
+  window.addEventListener('pwa-update-available', handleUpdateAvailable);
+});
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onEscKey);
+  window.removeEventListener('pwa-update-available', handleUpdateAvailable);
 });
 
 const maxWeeklyMinutes = computed(() =>
@@ -277,6 +294,37 @@ function resetPwaPrompt() {
   // 横幅组件监听该事件：重置 storage 后会立即重新评估显示状态
   window.dispatchEvent(new Event('pwa-reset-prompt'));
   flashData('已重置，符合条件的设备会重新显示安装提示（部分浏览器需刷新页面）');
+}
+
+/* ===== 应用更新 ===== */
+const updateChecking = ref(false);
+const updateCheckMessage = ref('');
+
+function handleUpdateAvailable() {
+  updateCheckMessage.value = '发现新版本，点击顶部横幅即可更新。';
+}
+
+async function checkUpdate() {
+  updateCheckMessage.value = '';
+  if (!('serviceWorker' in navigator)) {
+    updateCheckMessage.value = '当前浏览器不支持 Service Worker 更新检查。';
+    return;
+  }
+
+  updateChecking.value = true;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration) {
+      updateCheckMessage.value = '当前页面未启用离线缓存，无需检查更新。';
+      return;
+    }
+    await registration.update();
+    updateCheckMessage.value = '检查完成，若发现新版本会立即提示。';
+  } catch {
+    updateCheckMessage.value = '检查失败，请稍后重试。';
+  } finally {
+    updateChecking.value = false;
+  }
 }
 </script>
 
@@ -349,6 +397,11 @@ function resetPwaPrompt() {
   flex-wrap: wrap;
   gap: 8px;
   margin: 6px 0 12px;
+}
+
+.update-check-hint {
+  margin-top: 0;
+  align-self: center;
 }
 
 /* ===== 主题与工具入口 ===== */

@@ -10,7 +10,7 @@ import { useUIStore } from '../stores/ui';
 import { useAudio } from './useAudio';
 import { SkillRegistry } from '../core/ai/SkillRegistry';
 import { Agent } from '../core/ai/Agent';
-import type { AgentSkill, AgentSkillContext } from '../core/ai/types';
+import type { AgentMessage, AgentSkill, AgentSkillContext } from '../core/ai/types';
 import {
   THEME_IDS,
   THEME_PRESETS,
@@ -422,13 +422,18 @@ export function useAgent() {
     store.busy = true;
     store.error = '';
 
+    const history = store.messages.filter((m) => m.role !== 'system');
+    const userMessage: AgentMessage = { role: 'user', content: text };
+    store.setMessages([...history, userMessage, { role: 'assistant', content: '' }]);
+
     try {
       const client = new OpenAICompatClient(store.config);
       const agent = new Agent(client, skillRegistry, createContext());
       const result = await agent.run(text, {
-        history: store.messages.filter((m) => m.role !== 'system'),
+        history,
         systemPrompt: store.config.systemPrompt,
         signal: controller.signal,
+        onPartial: (message) => store.patchLastAssistant(message),
         onStep: (messages) => store.setMessages(messages),
       });
       store.setMessages(result.messages);

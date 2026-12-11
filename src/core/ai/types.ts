@@ -33,6 +33,8 @@ export interface AgentMessage {
   content: string | null;
   tool_calls?: AgentToolCall[];
   tool_call_id?: string;
+  /** 工具消息对应的 skill 名称，便于界面展示 */
+  name?: string;
 }
 
 /** 一次模型调用的结果 */
@@ -41,12 +43,16 @@ export interface ChatCompletionResult {
   finishReason: string | null;
 }
 
+/** 流式返回时回调当前已累计的完整消息快照 */
+export type AgentPartialCallback = (message: AgentMessage) => void;
+
 /** 模型客户端抽象：便于替换实现与单元测试 */
 export interface AgentChatClient {
   chat(
     messages: AgentMessage[],
     tools: AgentToolDefinition[],
     signal?: AbortSignal,
+    onPartial?: AgentPartialCallback,
   ): Promise<ChatCompletionResult>;
 }
 

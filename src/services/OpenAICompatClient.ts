@@ -6,6 +6,7 @@
 import type {
   AgentChatClient,
   AgentMessage,
+  AgentPartialCallback,
   AgentToolCall,
   AgentToolDefinition,
   ChatCompletionResult,
@@ -39,6 +40,33 @@ interface RawCompletion {
   error?: { message?: string };
 }
 
+interface RawStreamToolCall {
+  index?: number;
+  id?: string;
+  function?: { name?: string; arguments?: string };
+}
+
+interface RawStreamDelta {
+  content?: string | null;
+  tool_calls?: RawStreamToolCall[];
+}
+
+interface RawStreamChoice {
+  delta?: RawStreamDelta;
+  finish_reason?: string | null;
+}
+
+interface RawStreamCompletion {
+  choices?: RawStreamChoice[];
+  error?: { message?: string };
+}
+
+interface PendingToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
 /** 把用户填的地址规范到 chat/completions 端点 */
 export function normalizeEndpoint(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
@@ -54,6 +82,7 @@ export class OpenAICompatClient implements AgentChatClient {
     messages: AgentMessage[],
     tools: AgentToolDefinition[],
     signal?: AbortSignal,
+    onPartial?: AgentPartialCallback,
   ): Promise<ChatCompletionResult> {
     const payload: Record<string, unknown> = {
       model: this.config.model.trim(),
@@ -61,6 +90,7 @@ export class OpenAICompatClient implements AgentChatClient {
       temperature: this.config.temperature ?? 0.7,
     };
     if (tools.length) payload.tools = tools;
+    if (onPartial) payload.stream = true;
     if (this.config.maxTokens && this.config.maxTokens > 0) {
       payload.max_tokens = this.config.maxTokens;
     }
@@ -81,15 +111,27 @@ export class OpenAICompatClient implements AgentChatClient {
       throw new Error(`连接模型服务失败：${(e as Error).message || '未知错误'}`);
     }
 
+    if (!response.ok) {
+      let message = `模型服务返回 HTTP ${response.status}`;
+      try {
+        const errorData = (await response.json()) as RawCompletion;
+        message = errorData.error?.message || message;
+      } catch {
+        // 保留默认错误信息
+      }
+      throw new Error(message);
+    }
+
+    const contentType = response.headers?.get?.('content-type') || '';
+    if (onPartial && contentType.includes('text/event-stream') && response.body) {
+      return this.readStream(response.body, onPartial, signal);
+    }
+
     let data: RawCompletion;
     try {
       data = (await response.json()) as RawCompletion;
     } catch {
       throw new Error(`模型服务返回了无法解析的内容（HTTP ${response.status}）`);
-    }
-
-    if (!response.ok) {
-      throw new Error(data.error?.message || `模型服务返回 HTTP ${response.status}`);
     }
 
     const choice = data.choices?.[0];
@@ -114,5 +156,95 @@ export class OpenAICompatClient implements AgentChatClient {
       },
       finishReason: choice.finish_reason ?? null,
     };
+  }
+
+  private buildStreamMessage(
+    content: string,
+    calls: Map<number, PendingToolCall>,
+  ): AgentMessage {
+    const toolCalls: AgentToolCall[] = [...calls.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([index, call]) => ({
+        id: call.id || `call_${index}`,
+        type: 'function' as const,
+        function: {
+          name: call.name,
+          arguments: call.arguments || '{}',
+        },
+      }))
+      .filter((call) => Boolean(call.function.name));
+
+    return {
+      role: 'assistant',
+      content: content || null,
+      ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+    };
+  }
+
+  private async readStream(
+    body: ReadableStream<Uint8Array>,
+    onPartial: AgentPartialCallback,
+    signal?: AbortSignal,
+  ): Promise<ChatCompletionResult> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let content = '';
+    let finishReason: string | null = null;
+    const calls = new Map<number, PendingToolCall>();
+
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          const err = new Error('已取消');
+          err.name = 'AbortError';
+          throw err;
+        }
+
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          if (!line.startsWith('data:')) continue;
+          const raw = line.slice(5).trim();
+          if (!raw || raw === '[DONE]') continue;
+
+          let chunk: RawStreamCompletion;
+          try {
+            chunk = JSON.parse(raw) as RawStreamCompletion;
+          } catch {
+            continue;
+          }
+          if (chunk.error?.message) throw new Error(chunk.error.message);
+
+          const choice = chunk.choices?.[0];
+          if (!choice) continue;
+          if (choice.finish_reason) finishReason = choice.finish_reason;
+
+          const delta = choice.delta;
+          if (!delta) continue;
+          if (typeof delta.content === 'string') content += delta.content;
+
+          for (const item of delta.tool_calls || []) {
+            const index = typeof item.index === 'number' ? item.index : 0;
+            const pending = calls.get(index) ?? { id: '', name: '', arguments: '' };
+            if (item.id) pending.id = item.id;
+            if (item.function?.name) pending.name += item.function.name;
+            if (item.function?.arguments) pending.arguments += item.function.arguments;
+            calls.set(index, pending);
+          }
+
+          onPartial(this.buildStreamMessage(content, calls));
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    return { message: this.buildStreamMessage(content, calls), finishReason };
   }
 }

@@ -4,6 +4,7 @@ import { SkillRegistry } from './SkillRegistry';
 import { DEFAULT_CUSTOMIZE } from '../theme';
 import type {
   AgentChatClient,
+  AgentMessage,
   AgentSkillContext,
   AgentToolCall,
   ChatCompletionResult,
@@ -110,6 +111,42 @@ describe('Agent', () => {
       content: '找到 2 首歌',
     });
     expect(client.chat).toHaveBeenCalledTimes(2);
+  });
+
+  it('同步流式片段和每一步工具结果', async () => {
+    const registry = new SkillRegistry();
+    registry.register({
+      name: 'ping',
+      description: '测试工具',
+      parameters: { type: 'object' },
+      execute: () => 'pong',
+    });
+
+    let index = 0;
+    const responses = [
+      requestTool(toolCall('c1', 'ping', {})),
+      answer('完成'),
+    ];
+    const client: AgentChatClient = {
+      chat: vi.fn(async (_messages, _tools, _signal, onPartial) => {
+        onPartial?.({ role: 'assistant', content: '正在处理' });
+        return responses[index++];
+      }),
+    };
+    const onPartial = vi.fn();
+    const onStep = vi.fn();
+    const agent = new Agent(client, registry, makeContext());
+
+    const result = await agent.run('ping', { onPartial, onStep });
+
+    expect(onPartial).toHaveBeenCalledWith({ role: 'assistant', content: '正在处理' });
+    expect(onStep).toHaveBeenCalledTimes(3);
+    const toolSteps = onStep.mock.calls[1][0] as AgentMessage[];
+    expect(toolSteps.find((m: AgentMessage) => m.role === 'tool')).toMatchObject({
+      name: 'ping',
+      content: 'pong',
+    });
+    expect(result.answer).toBe('完成');
   });
 
   it('未知 skill 返回错误但不中断流程', async () => {

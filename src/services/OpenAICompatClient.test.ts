@@ -81,4 +81,40 @@ describe('OpenAICompatClient', () => {
 
     await expect(client.chat([], [])).rejects.toThrow('Invalid API key');
   });
+
+  it('流式返回时逐段回调并汇总完整消息', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"你"}}]}\n\n'));
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}]}\n\n'));
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/event-stream' },
+        body,
+      })),
+    );
+
+    const client = new OpenAICompatClient({
+      baseUrl: 'https://example.com/v1',
+      apiKey: 'sk-test',
+      model: 'test-model',
+    });
+    const partials: string[] = [];
+
+    const result = await client.chat([], [], undefined, (message) => {
+      partials.push(message.content || '');
+    });
+
+    expect(partials).toEqual(['你', '你好']);
+    expect(result.message.content).toBe('你好');
+    expect(result.finishReason).toBe('stop');
+  });
 });

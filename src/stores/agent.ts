@@ -51,6 +51,18 @@ export const useAgentStore = defineStore('agent', () => {
     messages.value = next;
   }
 
+  function patchLastAssistant(patch: Partial<AgentMessage>) {
+    const list = messages.value.slice();
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i].role === 'assistant') {
+        list[i] = { ...list[i], ...patch };
+        messages.value = list;
+        return;
+      }
+    }
+    messages.value = [...list, { role: 'assistant', content: '', ...patch }];
+  }
+
   function clearMessages() {
     messages.value = [];
     error.value = '';
@@ -64,6 +76,7 @@ export const useAgentStore = defineStore('agent', () => {
     configured,
     patchConfig,
     setMessages,
+    patchLastAssistant,
     clearMessages,
   };
 });
