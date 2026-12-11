@@ -35,8 +35,24 @@
             </div>
             <p v-if="search.enabledSources.length === 0" class="setting-hint">请至少启用一个音源。</p>
             <p class="setting-hint">
-              搜索与播放走 GD 聚合接口（5 分钟限 50 次），仅在你主动搜索或播放时请求。
+              网易云等 GD 音源走聚合接口（5 分钟限 50 次）；Audius / Jamendo 为免费开源曲库（独立音乐为主），
+              搜索前需用户确认，且优先匹配本地收藏与最近播放。
             </p>
+
+            <template v-if="hasJamendo">
+              <p class="setting-lead spaced">Jamendo client_id：</p>
+              <div class="jamendo-config">
+                <input
+                  v-model="jamendoClientId"
+                  type="text"
+                  class="sketch-input"
+                  placeholder="developer.jamendo.com 免费申请"
+                  aria-label="Jamendo client_id"
+                  @change="saveJamendoClientId"
+                />
+              </div>
+              <p class="setting-hint">填写后可在上方启用 Jamendo 音源（非商用约 3.5 万次请求/月）。</p>
+            </template>
           </div>
         </section>
 
@@ -211,6 +227,7 @@ import { useUIStore } from '../../stores/ui';
 import { useStatsStore } from '../../stores/stats';
 import { usePlaylistStore } from '../../stores/playlist';
 import storage from '../../core/storage';
+import { getJamendoClientId, setJamendoClientId } from '../../core/sources/JamendoSource';
 import { useModalA11y } from '../../composables/useModalA11y';
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 
@@ -219,6 +236,13 @@ const player = usePlayerStore();
 const ui = useUIStore();
 const stats = useStatsStore();
 const playlists = usePlaylistStore();
+
+const jamendoClientId = ref(getJamendoClientId());
+const hasJamendo = computed(() => search.sources.some((s) => s.id === 'jamendo'));
+function saveJamendoClientId() {
+  setJamendoClientId(jamendoClientId.value);
+  flashData('Jamendo client_id 已保存');
+}
 
 type ModalId = 'theme' | 'shortcuts' | 'data' | '';
 const activeModal = ref<ModalId>('');
@@ -374,6 +398,14 @@ async function checkUpdate() {
 .source-list {
   display: grid;
   gap: 10px;
+}
+
+.jamendo-config {
+  max-width: 420px;
+}
+
+.jamendo-config input {
+  width: 100%;
 }
 
 .source-item {

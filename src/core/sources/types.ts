@@ -169,6 +169,8 @@ export interface SourceConfig {
   enabled?: boolean;
   /** 优先级（数字越大优先级越高） */
   priority?: number;
+  /** 是否走 GD 聚合 API（用于套用 GD 的限流策略） */
+  usesGdApi?: boolean;
   /** 支持的功能 */
   features?: SourceFeatures;
 }

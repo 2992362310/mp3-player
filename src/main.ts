@@ -7,14 +7,18 @@ import './assets/styles/main.css';
 import { sourceManager } from './core/sources/SourceManager';
 import { createGDMusicSources } from './core/sources/GDMusicSource';
 import { LocalSource } from './core/sources/LocalSource';
+import { AudiusSource } from './core/sources/AudiusSource';
+import { JamendoSource } from './core/sources/JamendoSource';
 import { registerSW } from 'virtual:pwa-register';
 
 const app = createApp(App);
 
 app.use(createPinia());
 
-// 注册 GD Music 音源 + 本地音乐
+// 注册音源插件：GD Music 聚合 + 开源音源（Audius / Jamendo）+ 本地音乐
 createGDMusicSources().forEach((source) => sourceManager.register(source));
+sourceManager.register(new AudiusSource());
+sourceManager.register(new JamendoSource());
 sourceManager.register(new LocalSource());
 
 sourceManager.init().then(() => {

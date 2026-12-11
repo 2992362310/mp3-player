@@ -249,9 +249,8 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function loadLyric(song: Song) {
     try {
-      const source = sourceManager.getSource(song.sourceId);
-      if (!source?.getLyric) { lyric.value = null; return; }
-      lyric.value = await source.getLyric(song);
+      // 走 SourceManager：音源歌词优先，LRCLIB 兜底对所有音源生效
+      lyric.value = await sourceManager.getLyric(song);
       currentLyricIndex.value = -1;
     } catch { lyric.value = null; }
   }

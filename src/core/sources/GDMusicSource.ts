@@ -51,6 +51,8 @@ export class GDMusicSource implements ISourcePlugin {
   author: string = "GD Studio";
   enabled: boolean = true;
   priority: number = 100;
+  /** 走 GD 聚合 API，受其限流策略约束 */
+  usesGdApi: boolean = true;
 
   features = {
     search: true,

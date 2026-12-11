@@ -3,8 +3,10 @@
  * 管理和调度所有音乐源插件
  */
 
-import type { ISourcePlugin, Song, SearchResult, Playlist } from './types';
+import type { ISourcePlugin, Song, SearchResult, Playlist, Lyric } from './types';
 import gdMusicApi from '../../services/GDMusicApi';
+import { fetchLrcLibLyric } from '../../services/LrcLibApi';
+import { parseLrc } from '../local/parseLrc';
 import { debug } from '../../utils/log';
 
 type AudioQuality = 'low' | 'medium' | 'high' | 'lossless';
@@ -66,8 +68,8 @@ class SourceManager {
     const source = this.sources.get(song.sourceId);
     if (!source) throw new Error(`音源不可用：${song.sourceId}`);
 
-    // 限流只约束走 GD 聚合 API 的音源；本地音乐不受影响
-    const usesGdApi = song.sourceId !== 'local';
+    // 限流只约束走 GD 聚合 API 的音源（按插件标记判断）
+    const usesGdApi = source.usesGdApi === true;
     if (usesGdApi) {
       const cooldown = gdMusicApi.getCooldownSeconds();
       if (cooldown > 0) {
@@ -100,17 +102,45 @@ class SourceManager {
     throw lastError instanceof Error ? lastError : new Error('无法获取播放地址');
   }
 
-  /** 获取歌词 */
-  async getLyric(song: Song) {
+  /** 获取歌词：音源自带歌词优先，拿不到时兜底查 LRCLIB 开放歌词库 */
+  async getLyric(song: Song): Promise<Lyric | null> {
     const source = this.sources.get(song.sourceId);
-    if (!source?.getLyric) return null;
+    let lyric: Lyric | null = null;
 
-    try {
-      return await source.getLyric(song);
-    } catch (error) {
-      console.error(`[SourceManager] 获取歌词失败:`, error);
-      return null;
+    if (source?.getLyric) {
+      try {
+        lyric = await source.getLyric(song);
+      } catch (error) {
+        console.error(`[SourceManager] 获取歌词失败:`, error);
+        lyric = null;
+      }
     }
+
+    const hasContent = Boolean(lyric && (lyric.text || lyric.lines?.length));
+    if (hasContent) return lyric;
+
+    // LRCLIB 兜底：无 Key 免费歌词库，所有音源（含本地音乐）都可受益
+    try {
+      const fallback = await fetchLrcLibLyric({
+        track: song.title,
+        artist: song.artist,
+        album: song.album,
+        duration: song.duration,
+      });
+      if (fallback?.text) {
+        const lines = parseLrc(fallback.text);
+        return {
+          text: fallback.text,
+          // 纯文本歌词没有时间轴时合成单行，保证面板能展示
+          lines: lines.length > 0 ? lines : [{ time: 0, text: fallback.text }],
+        };
+      }
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError') {
+        debug(`[SourceManager] LRCLIB 歌词兜底失败:`, error);
+      }
+    }
+    return lyric;
   }
 
   /** 获取推荐内容 */
