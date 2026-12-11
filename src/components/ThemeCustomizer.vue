@@ -71,6 +71,21 @@
       </button>
     </div>
 
+    <p class="setting-lead spaced">颜色深度</p>
+    <label class="background-opacity">
+      <span>页面底色浓度</span>
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="1"
+        :value="ui.customize.colorDepth"
+        @input="onColorDepth"
+      />
+      <output>{{ ui.customize.colorDepth }}%</output>
+    </label>
+    <p class="setting-hint">越高页面底色越实、越不透明；越低越通透。</p>
+
     <p class="setting-lead spaced">背景纹理</p>
     <div class="chip-row">
       <button
@@ -105,18 +120,18 @@
       </button>
     </div>
     <label class="background-opacity">
-      <span>背景浓度</span>
+      <span>背景透明度</span>
       <input
         type="range"
         min="0.08"
         max="0.8"
         step="0.01"
         :value="ui.backgroundOpacity"
-        :disabled="!ui.backgroundUrl"
         @input="onBackgroundOpacity"
       />
       <output>{{ Math.round(ui.backgroundOpacity * 100) }}%</output>
     </label>
+    <p class="setting-hint">设置全局背景图后生效；数值越高，背景图越明显。</p>
     <p v-if="backgroundError" class="setting-hint background-error" role="alert">{{ backgroundError }}</p>
 
     <div class="theme-actions">
@@ -201,6 +216,10 @@ function clearBackground() {
   ui.setBackgroundUrl('');
   backgroundUrlDraft.value = '';
   backgroundError.value = '';
+}
+
+function onColorDepth(e: Event) {
+  ui.patchCustomize({ colorDepth: Number((e.target as HTMLInputElement).value) });
 }
 
 function onBackgroundOpacity(e: Event) {

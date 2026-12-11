@@ -43,6 +43,10 @@ export const useUIStore = defineStore('ui', () => {
     showAgentPanel.value = !showAgentPanel.value;
   }
 
+  function openAgentPanel() {
+    showAgentPanel.value = true;
+  }
+
   function closeAgentPanel() {
     showAgentPanel.value = false;
   }
@@ -96,6 +100,7 @@ export const useUIStore = defineStore('ui', () => {
     toggleLyricPanel,
     closeLyricPanel,
     toggleAgentPanel,
+    openAgentPanel,
     closeAgentPanel,
     setTheme,
     patchCustomize,

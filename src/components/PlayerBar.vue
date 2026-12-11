@@ -72,14 +72,6 @@
           >
             <SketchIcon name="lyric" :size="17" />
           </button>
-          <button
-            @click="ui.toggleAgentPanel()"
-            class="sketch-icon"
-            :class="{ active: ui.showAgentPanel }"
-            title="AI 助手"
-          >
-            <SketchIcon name="sparkle" :size="17" />
-          </button>
           <button @click="player.togglePlayMode()" class="sketch-icon" :title="player.playModeLabel" :disabled="!player.currentSong">
             <SketchIcon :name="modeIcon" :size="17" />
           </button>

@@ -1,12 +1,16 @@
 <template>
-  <div v-if="ui.showAgentPanel">
+  <div>
     <button
-      v-if="minimized"
+      v-if="!ui.showAgentPanel || minimized"
       type="button"
       class="agent-fab"
       :style="floatingStyle"
-      title="展开 AI 助手"
-      @click="minimized = false"
+      title="拖动调整位置，点击展开 AI 助手"
+      @pointerdown="startFabDrag"
+      @pointermove="onFabDrag"
+      @pointerup="endFabDrag"
+      @pointercancel="endFabDrag"
+      @click="openPanel"
     >
       <SketchIcon name="sparkle" :size="22" />
       <span v-if="agent.busy" class="agent-fab-dot" />
@@ -99,7 +103,7 @@
       </div>
 
       <div v-if="view === 'chat'" ref="listEl" class="agent-messages main-scroll">
-        <div v-if="agent.messages.length === 0 && agent.configured" class="agent-welcome">
+        <div v-if="visibleMessages.length === 0 && agent.configured" class="agent-welcome">
           <div class="agent-welcome-mark"><SketchIcon name="sparkle" :size="28" /></div>
           <p class="agent-welcome-title">想听什么？跟我说说。</p>
           <div class="agent-suggestions">
@@ -115,7 +119,7 @@
           </div>
         </div>
 
-        <template v-for="(message, index) in agent.messages" :key="index">
+        <template v-for="(message, index) in visibleMessages" :key="index">
           <div v-if="message.role === 'tool'" class="agent-tool">
             <details>
               <summary>工具结果</summary>
@@ -193,6 +197,26 @@ let settingsSavedTimer: ReturnType<typeof setTimeout> | null = null;
 
 const suggestions = ['播放周杰伦的歌', '搜一下稻香', '下一首'];
 
+const FAB_DRAG_THRESHOLD = 6;
+let fabDragging = false;
+let fabMoved = false;
+let fabStartX = 0;
+let fabStartY = 0;
+let fabOffsetX = 0;
+let fabOffsetY = 0;
+
+function openPanel() {
+  if (fabMoved) {
+    fabMoved = false;
+    return;
+  }
+  minimized.value = false;
+  ui.openAgentPanel();
+}
+
+/** 系统提示只用于发给模型，不在对话里显示 */
+const visibleMessages = computed(() => agent.messages.filter((m) => m.role !== 'system'));
+
 const canSend = computed(
   () => Boolean(input.value.trim()) && agent.configured && !agent.busy,
 );
@@ -248,6 +272,38 @@ function endDrag() {
   if (position.value) storage.set('agentPanelPosition', position.value);
 }
 
+function startFabDrag(e: PointerEvent) {
+  if (e.button !== 0) return;
+  fabDragging = true;
+  fabMoved = false;
+  fabStartX = e.clientX;
+  fabStartY = e.clientY;
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  fabOffsetX = e.clientX - rect.left;
+  fabOffsetY = e.clientY - rect.top;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+
+function onFabDrag(e: PointerEvent) {
+  if (!fabDragging) return;
+  const dx = e.clientX - fabStartX;
+  const dy = e.clientY - fabStartY;
+  if (!fabMoved && Math.hypot(dx, dy) < FAB_DRAG_THRESHOLD) return;
+  fabMoved = true;
+  position.value = clampPosition({
+    x: e.clientX - fabOffsetX,
+    y: e.clientY - fabOffsetY,
+  });
+}
+
+function endFabDrag(e: PointerEvent) {
+  if (!fabDragging) return;
+  fabDragging = false;
+  const target = e.currentTarget as HTMLElement;
+  if (target.hasPointerCapture(e.pointerId)) target.releasePointerCapture(e.pointerId);
+  if (fabMoved && position.value) storage.set('agentPanelPosition', position.value);
+}
+
 function onResize() {
   if (position.value) position.value = clampPosition(position.value);
 }
@@ -255,6 +311,7 @@ function onResize() {
 onMounted(() => {
   if (!position.value) position.value = defaultPosition();
   window.addEventListener('resize', onResize);
+  scrollToLatest();
 });
 
 onBeforeUnmount(() => {
@@ -262,13 +319,18 @@ onBeforeUnmount(() => {
   if (settingsSavedTimer) clearTimeout(settingsSavedTimer);
 });
 
-watch(
-  () => agent.messages.length,
-  () => {
-    void nextTick(() => {
+function scrollToLatest() {
+  void nextTick(() => {
+    requestAnimationFrame(() => {
       if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight;
     });
-  },
+  });
+}
+
+watch(
+  () => [agent.messages, agent.busy, view.value, minimized.value] as const,
+  scrollToLatest,
+  { deep: true },
 );
 
 function roleLabel(role: AgentMessage['role']): string {
@@ -404,6 +466,8 @@ function saveSettings() {
 .agent-settings {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   font-family: var(--ui-font);
 }
@@ -451,6 +515,8 @@ function saveSettings() {
 .agent-messages {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -657,7 +723,12 @@ function saveSettings() {
   background: var(--surface-strong);
   color: var(--accent);
   box-shadow: 3px 3px 0 var(--shadow-ink);
-  cursor: pointer;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.agent-fab:active {
+  cursor: grabbing;
 }
 .agent-fab-dot {
   position: absolute;

@@ -6,6 +6,7 @@ import {
   defaultsForTheme,
   normalizeCustomize,
   normalizeTheme,
+  surfaceAlphasForDepth,
 } from './theme';
 
 describe('theme helpers', () => {
@@ -21,6 +22,19 @@ describe('theme helpers', () => {
       style: DEFAULT_CUSTOMIZE.style,
       font: DEFAULT_CUSTOMIZE.font,
     });
+  });
+
+  it('normalizeCustomize 把颜色深度限制在 0..100', () => {
+    expect(normalizeCustomize({ colorDepth: 140 }).colorDepth).toBe(100);
+    expect(normalizeCustomize({ colorDepth: -20 }).colorDepth).toBe(0);
+    expect(normalizeCustomize({ colorDepth: 37.6 }).colorDepth).toBe(38);
+    expect(normalizeCustomize({}).colorDepth).toBe(DEFAULT_CUSTOMIZE.colorDepth);
+  });
+
+  it('surfaceAlphasForDepth 在默认深度保持原有表面透明度', () => {
+    expect(surfaceAlphasForDepth(DEFAULT_CUSTOMIZE.colorDepth)).toEqual({ surface: 44, strong: 74 });
+    expect(surfaceAlphasForDepth(0)).toEqual({ surface: 11, strong: 47 });
+    expect(surfaceAlphasForDepth(100)).toEqual({ surface: 71, strong: 97 });
   });
 
   it('defaultsForTheme 对每套主题都返回合法配置', () => {

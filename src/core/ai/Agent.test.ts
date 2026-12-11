@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Agent } from './Agent';
 import { SkillRegistry } from './SkillRegistry';
+import { DEFAULT_CUSTOMIZE } from '../theme';
 import type {
   AgentChatClient,
   AgentSkillContext,
@@ -31,6 +32,14 @@ function makeContext(): AgentSkillContext {
       playPrevious: vi.fn(),
       togglePlay: vi.fn(),
       revealResults: vi.fn(),
+    },
+    ui: {
+      theme: 'paper',
+      customize: { ...DEFAULT_CUSTOMIZE },
+      backgroundOpacity: 0.28,
+      setTheme: vi.fn(),
+      patchCustomize: vi.fn(),
+      setBackgroundOpacity: vi.fn(),
     },
   };
 }

@@ -9,8 +9,7 @@ html[data-theme='paper'] {
   --border: #c8bda8;
   --border-strong: #97896d;
   --border-soft: #e2d9c6;
-  --surface: rgba(255, 253, 247, 0.44);
-  --surface-strong: rgba(255, 253, 247, 0.74);
+  --surface-base: #fffdf7;
   --hover: rgba(226, 216, 194, 0.42);
   --accent: #5b57d1;
   --accent-soft: rgba(91, 87, 209, 0.12);
@@ -33,8 +32,7 @@ html[data-theme='mint'] {
   --border: #a6c6ae;
   --border-strong: #6b9a7d;
   --border-soft: #d3e5d7;
-  --surface: rgba(255, 255, 255, 0.44);
-  --surface-strong: rgba(255, 255, 255, 0.75);
+  --surface-base: #ffffff;
   --hover: rgba(120, 180, 145, 0.22);
   --accent: #1f8a5c;
   --accent-soft: rgba(31, 138, 92, 0.13);
@@ -58,8 +56,7 @@ html[data-theme='maruko'] {
   --border: #d8cfec;
   --border-strong: #9c85cc;
   --border-soft: #ece5f8;
-  --surface: rgba(252, 251, 255, 0.44);
-  --surface-strong: rgba(252, 251, 255, 0.74);
+  --surface-base: #fcfbff;
   --hover: rgba(140, 110, 210, 0.14);
   --accent: #8268c9;
   --accent-soft: rgba(130, 104, 201, 0.16);
@@ -86,6 +83,15 @@ html[data-theme='maruko'] {
   --bg-raised: color-mix(in srgb, var(--paper-bg) 88%, transparent);
   --bg-panel: color-mix(in srgb, var(--surface-strong) 70%, transparent);
   --bg-subtle: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+
+/*
+ * 颜色深度：透明度百分比由主题设置直接写入，避免 CSS calc() 乘法兼容问题。
+ * 各主题只提供实色基色 --surface-base，表面色在这里按深度派生。
+ */
+:root {
+  --surface: color-mix(in srgb, var(--surface-base) var(--surface-alpha, 44%), transparent);
+  --surface-strong: color-mix(in srgb, var(--surface-base) var(--surface-strong-alpha, 74%), transparent);
 }
 
 /* 播放栏高度：各浮层偏移统一引用，调近距离只需改这里 */

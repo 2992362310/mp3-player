@@ -14,6 +14,28 @@ export interface ThemeCustomize {
   pattern: UiPattern;
   font: UiFont;
   radius: UiRadius;
+  /** 颜色深度 0..100：越高表面色越浓，默认 55 接近原样 */
+  colorDepth: number;
+}
+
+/** 颜色深度令牌：由 applyThemeToDocument 写到根元素，供 CSS 派生层级色 */
+export const DEFAULT_COLOR_DEPTH = 55;
+
+export function normalizeColorDepth(value: number | null | undefined): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_COLOR_DEPTH;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+/** 把 0..100 的颜色深度换算为表面透明度百分比，默认 55 保持原有 44% / 74% */
+export function surfaceAlphasForDepth(value: number | null | undefined): {
+  surface: number;
+  strong: number;
+} {
+  const depth = normalizeColorDepth(value);
+  return {
+    surface: Math.max(8, Math.min(100, Math.round(44 + (depth - DEFAULT_COLOR_DEPTH) * 0.6))),
+    strong: Math.max(24, Math.min(100, Math.round(74 + (depth - DEFAULT_COLOR_DEPTH) * 0.5))),
+  };
 }
 
 export const THEME_IDS: AppTheme[] = ['paper', 'mint', 'maruko'];
@@ -35,6 +57,7 @@ export const DEFAULT_CUSTOMIZE: ThemeCustomize = {
   pattern: 'grid',
   font: 'hand',
   radius: 'soft',
+  colorDepth: DEFAULT_COLOR_DEPTH,
 };
 
 const STYLE_DEFAULTS: Record<AppTheme, Partial<ThemeCustomize>> = {
@@ -61,6 +84,7 @@ export function normalizeCustomize(raw: Partial<ThemeCustomize> | null | undefin
     pattern: patterns.includes(base.pattern) ? base.pattern : DEFAULT_CUSTOMIZE.pattern,
     font: fonts.includes(base.font) ? base.font : DEFAULT_CUSTOMIZE.font,
     radius: radii.includes(base.radius) ? base.radius : DEFAULT_CUSTOMIZE.radius,
+    colorDepth: normalizeColorDepth((base as Partial<ThemeCustomize>).colorDepth),
   };
 }
 
@@ -76,4 +100,9 @@ export function applyThemeToDocument(theme: AppTheme, customize: ThemeCustomize)
   root.setAttribute('data-ui-pattern', customize.pattern);
   root.setAttribute('data-ui-font', customize.font);
   root.setAttribute('data-ui-radius', customize.radius);
+  const depth = normalizeColorDepth(customize.colorDepth);
+  const alphas = surfaceAlphasForDepth(depth);
+  root.style.setProperty('--color-depth', String(depth / 100));
+  root.style.setProperty('--surface-alpha', `${alphas.surface}%`);
+  root.style.setProperty('--surface-strong-alpha', `${alphas.strong}%`);
 }

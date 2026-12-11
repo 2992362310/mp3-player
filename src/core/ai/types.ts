@@ -5,6 +5,7 @@
  */
 
 import type { Song } from '../sources/types';
+import type { AppTheme, ThemeCustomize } from '../theme';
 
 /** OpenAI 兼容的 function tool 定义 */
 export interface AgentToolDefinition {
@@ -74,6 +75,15 @@ export interface AgentSkillContext {
     togglePlay(): void;
     /** 搜索后切到发现页展示结果 */
     revealResults(): void;
+  };
+  /** skill 执行时可访问的界面与主题能力 */
+  ui: {
+    theme: AppTheme;
+    customize: ThemeCustomize;
+    backgroundOpacity: number;
+    setTheme(theme: AppTheme): void;
+    patchCustomize(patch: Partial<ThemeCustomize>): void;
+    setBackgroundOpacity(value: number): void;
   };
 }
 
