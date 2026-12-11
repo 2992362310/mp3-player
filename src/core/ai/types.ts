@@ -102,6 +102,11 @@ export interface AgentSkillContext {
   };
   actions: {
     searchSongs(keyword: string, signal?: AbortSignal): Promise<void>;
+    /**
+     * 在线搜索前请求用户确认（在线 API 有配额限制）。
+     * 返回 true 表示用户允许，false 表示拒绝或已取消。
+     */
+    confirmOnlineSearch(keyword: string): Promise<boolean>;
     playFromList(songs: Song[], song: Song): void;
     playNext(): void;
     playPrevious(): void;

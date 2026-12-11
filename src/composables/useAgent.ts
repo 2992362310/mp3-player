@@ -198,12 +198,13 @@ function songListResult(keyword: string, sourceId: string, songs: Song[], total:
   };
 }
 
-function playResult(keyword: string, song: Song | null) {
+function playResult(keyword: string, song: Song | null, from: 'local' | 'online' = 'online') {
   if (!song) return { type: 'play_result', ok: false, keyword, message: `没有找到「${keyword}」相关的歌曲` };
   return {
     type: 'play_result',
     ok: true,
     keyword,
+    from,
     song: {
       id: song.id,
       title: song.title,
@@ -213,10 +214,47 @@ function playResult(keyword: string, song: Song | null) {
   };
 }
 
+function normalizeText(text: string): string {
+  return text.trim().toLowerCase();
+}
+
+/**
+ * 本地优先匹配：在线搜索 API 有配额限制，优先在
+ * 当前歌 / 队列 / 收藏 / 最近播放 / 已有搜索结果里找。
+ * 精确匹配（歌名或「歌手 - 歌名」）优先，其次部分匹配。
+ */
+export function matchLocalSongs(keyword: string, context: AgentSkillContext, limit = 10): Song[] {
+  const kw = normalizeText(keyword);
+  if (!kw) return [];
+
+  const pools: Song[] = [];
+  if (context.player.currentSong) pools.push(context.player.currentSong);
+  pools.push(...context.player.queue, ...context.player.favorites, ...context.player.recentPlays);
+  pools.push(...context.search.results);
+
+  const seen = new Set<string>();
+  const exact: Song[] = [];
+  const partial: Song[] = [];
+  for (const song of pools) {
+    const key = `${song.sourceId}:${song.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const title = normalizeText(song.title);
+    const artist = normalizeText(song.artist);
+    if (title === kw || artist === kw || `${artist} - ${title}` === kw || `${artist}${title}` === kw) {
+      exact.push(song);
+    } else if (title.includes(kw) || kw.includes(title) || artist.includes(kw)) {
+      partial.push(song);
+    }
+  }
+  return [...exact, ...partial].slice(0, limit);
+}
+
 function registerBuiltinSkills() {
   skillRegistry.register({
     name: 'search_songs',
-    description: '按关键词搜索歌曲，返回 JSON 歌曲列表（type=song_list，items 是歌曲数组）。用户想找歌、查歌、看列表时调用；同一轮对话最多调用一次。',
+    description: '按关键词查找歌曲，优先匹配本地数据（收藏、最近播放、队列），找不到才在线搜索。返回 JSON 歌曲列表（type=song_list，items 是歌曲数组，source=local 表示本地命中）。用户想找歌、查歌、看列表时调用；同一轮对话最多调用一次。',
     dedupe: true,
     parameters: {
       type: 'object',
@@ -228,6 +266,22 @@ function registerBuiltinSkills() {
     execute: async (args, context) => {
       const keyword = String(args.keyword || '').trim();
       if (!keyword) return JSON.stringify({ type: 'error', message: '关键词不能为空' });
+
+      // 本地优先：收藏/最近播放/队列/已有结果里能匹配就不请求在线 API
+      const localSongs = matchLocalSongs(keyword, context);
+      if (localSongs.length > 0) {
+        return JSON.stringify(songListResult(keyword, 'local', localSongs, localSongs.length));
+      }
+
+      // 在线搜索消耗 GD API 配额，需用户确认后才会发起
+      const allowed = await context.actions.confirmOnlineSearch(keyword);
+      if (!allowed) {
+        return JSON.stringify({
+          type: 'error',
+          message: '用户拒绝了本次在线搜索，请基于本地数据回答或告知用户无法在线搜索，不要重试。',
+        });
+      }
+
       await context.actions.searchSongs(keyword, context.signal);
       context.actions.revealResults();
       const songs = context.search.filteredResults.slice(0, 10);
@@ -239,7 +293,7 @@ function registerBuiltinSkills() {
 
   skillRegistry.register({
     name: 'play_song',
-    description: '直接搜索并播放最匹配的一首歌，返回 JSON 播放结果。用户说“播放某某歌”时调用；不要同时调用 search_songs。',
+    description: '播放最匹配的一首歌：优先在本地（收藏、最近播放、队列）匹配，本地没有才在线搜索。返回 JSON 播放结果（from=local 表示本地命中）。用户说“播放某某歌”时调用；不要同时调用 search_songs。',
     parameters: {
       type: 'object',
       properties: {
@@ -250,6 +304,23 @@ function registerBuiltinSkills() {
     execute: async (args, context) => {
       const keyword = String(args.keyword || '').trim();
       if (!keyword) return JSON.stringify({ type: 'error', message: '关键词不能为空' });
+
+      // 本地优先：本地命中直接播放，不消耗在线搜索配额
+      const localSong = matchLocalSongs(keyword, context, 1)[0];
+      if (localSong) {
+        context.actions.playFromList([localSong], localSong);
+        return JSON.stringify(playResult(keyword, localSong, 'local'));
+      }
+
+      // 在线搜索消耗 GD API 配额，需用户确认后才会发起
+      const allowed = await context.actions.confirmOnlineSearch(keyword);
+      if (!allowed) {
+        return JSON.stringify({
+          type: 'error',
+          message: '用户拒绝了本次在线搜索，请基于本地数据回答或告知用户无法在线搜索，不要重试。',
+        });
+      }
+
       await context.actions.searchSongs(keyword, context.signal);
       context.actions.revealResults();
       const song = context.search.filteredResults[0];
@@ -591,6 +662,7 @@ export function useAgent() {
           await search.searchSongs(keyword);
           searchedKeywords.add(normalized);
         },
+        confirmOnlineSearch: (keyword) => store.requestSearchConfirm(keyword),
         playFromList,
         playNext,
         playPrevious,
@@ -732,6 +804,8 @@ export function useAgent() {
     controller?.abort();
     controller = null;
     store.busy = false;
+    // 卡在“等待用户确认搜索”的流程也要放行，避免 Promise 悬挂
+    store.resolveSearchConfirm(false);
   }
 
   function clear(): void {

@@ -141,6 +141,22 @@
           </div>
         </template>
 
+        <div v-if="agent.pendingSearchConfirm" class="agent-search-confirm" role="alertdialog" aria-label="在线搜索确认">
+          <p class="agent-search-confirm-title">
+            <SketchIcon name="sparkle" :size="14" />
+            需要在线搜索「{{ agent.pendingSearchConfirm.keyword }}」
+          </p>
+          <p class="agent-search-confirm-hint">本地没有匹配到歌曲。在线搜索会调用 GD 接口（有配额限制），允许吗？</p>
+          <div class="agent-search-confirm-actions">
+            <button type="button" class="agent-search-confirm-btn primary" @click="agent.resolveSearchConfirm(true)">
+              允许搜索
+            </button>
+            <button type="button" class="agent-search-confirm-btn" @click="agent.resolveSearchConfirm(false)">
+              不搜索
+            </button>
+          </div>
+        </div>
+
         <div v-if="agent.busy" class="agent-thinking">
           <span class="agent-dot" />
           <span class="agent-dot" />
@@ -702,6 +718,59 @@ function saveSettings() {
 }
 .agent-suggestion:hover {
   background: var(--accent-soft);
+}
+
+.agent-search-confirm {
+  align-self: stretch;
+  border: 1.5px var(--stroke-style-decor) var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 12px;
+  margin: 4px 0;
+}
+
+.agent-search-confirm-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: bold;
+  color: var(--ink);
+}
+
+.agent-search-confirm-hint {
+  margin: 0 0 10px;
+  font-family: var(--ui-font);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.agent-search-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.agent-search-confirm-btn {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1.5px var(--stroke-style-decor) var(--border);
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.agent-search-confirm-btn:hover {
+  background: var(--hover);
+}
+
+.agent-search-confirm-btn.primary {
+  background: var(--ink);
+  color: var(--paper-bg);
 }
 
 .agent-thinking {

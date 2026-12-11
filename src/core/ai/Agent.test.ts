@@ -31,6 +31,7 @@ function makeContext(): AgentSkillContext {
     },
     actions: {
       searchSongs: vi.fn(async () => {}),
+      confirmOnlineSearch: vi.fn(async () => true),
       playFromList: vi.fn(),
       playNext: vi.fn(),
       playPrevious: vi.fn(),
