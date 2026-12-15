@@ -64,6 +64,8 @@ export default defineConfig({
       workbox: {
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,
+        // 让新 SW 激活后立即接管当前页面，否则 prompt 模式点击更新不会触发 controllerchange
+        clientsClaim: true,
         globPatterns: ["**/*.{js,css,html,svg,ico,png,woff2}"],
         runtimeCaching: [
           // 注意：不缓存 GD 音乐 API 响应。空结果 / 限流响应也会是 HTTP 200，

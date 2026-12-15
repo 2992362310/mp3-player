@@ -10,9 +10,10 @@
         v-if="showUpdate"
         type="button"
         class="btn-action btn-action-primary"
+        :disabled="updateApplying"
         @click="applyUpdate"
       >
-        立即更新
+        {{ updateApplying ? '更新中…' : '立即更新' }}
       </button>
       <button
         v-else-if="canInstall"
@@ -49,6 +50,7 @@ const deferredPrompt = ref<BeforeInstallPromptEvent | null>(null);
 const visible = ref(false);
 const updateAvailable = ref(false);
 const updatePromptDismissed = ref(false);
+const updateApplying = ref(false);
 const isIos = ref(false);
 const isStandalone = ref(false);
 const isMobile = ref(false);
@@ -115,6 +117,8 @@ function dismiss() {
 }
 
 function applyUpdate() {
+  if (updateApplying.value) return;
+  updateApplying.value = true;
   window.dispatchEvent(new Event('pwa-apply-update'));
 }
 

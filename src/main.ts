@@ -36,7 +36,11 @@ const updateSW = registerSW({
 });
 
 window.addEventListener('pwa-apply-update', () => {
-  void updateSW(true);
+  // prompt 模式下仅 skipWaiting 不保证旧页面收到 controllerchange；
+  // 显式兜底刷新，确保点击更新后一定加载新版本。
+  void updateSW(true).finally(() => {
+    window.setTimeout(() => window.location.reload(), 300);
+  });
 });
 
 window.addEventListener('load', () => {
