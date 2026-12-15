@@ -12,6 +12,17 @@ export interface UserPlaylist {
   updatedAt: number;
 }
 
+const BACKUP_EXTRA_KEYS = [
+  'recentPlays',
+  'listeningStats',
+  'appTheme',
+  'themeCustomize',
+  'globalBackgroundUrl',
+  'globalBackgroundOpacity',
+  'agentConfig',
+  'agentMessages',
+];
+
 function createId(): string {
   return `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -184,6 +195,30 @@ export const usePlaylistStore = defineStore('playlist', () => {
     };
   }
 
+  /** 写回备份中的偏好与统计；API Key 始终保留本机当前值 */
+  function restoreBackupExtras(extras?: Record<string, unknown>): number {
+    if (!extras) return 0;
+    let restored = 0;
+    for (const key of BACKUP_EXTRA_KEYS) {
+      if (!(key in extras)) continue;
+      if (key === 'agentConfig') {
+        const current = storage.get<Record<string, unknown>>('agentConfig', {});
+        const incoming = extras[key];
+        const incomingConfig = incoming && typeof incoming === 'object' && !Array.isArray(incoming)
+          ? incoming as Record<string, unknown>
+          : {};
+        storage.set(key, {
+          ...incomingConfig,
+          apiKey: typeof current.apiKey === 'string' ? current.apiKey : '',
+        });
+      } else {
+        storage.set(key, extras[key]);
+      }
+      restored += 1;
+    }
+    return restored;
+  }
+
   return {
     playlists,
     activePlaylistId,
@@ -200,5 +235,6 @@ export const usePlaylistStore = defineStore('playlist', () => {
     closeAddToPlaylist,
     exportData,
     importData,
+    restoreBackupExtras,
   };
 });

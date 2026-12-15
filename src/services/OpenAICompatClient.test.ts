@@ -15,7 +15,23 @@ describe('normalizeEndpoint', () => {
   });
 
   it('空地址抛错', () => {
-    expect(() => normalizeEndpoint('   ')).toThrow();
+    expect(() => normalizeEndpoint('   ')).toThrow('请先配置模型服务地址');
+  });
+
+  it('裸 OpenAI 域名自动补上 /v1', () => {
+    expect(normalizeEndpoint('https://api.openai.com')).toBe(
+      'https://api.openai.com/v1/chat/completions',
+    );
+  });
+
+  it('非法或非 http(s) 地址给出格式提示', () => {
+    expect(() => normalizeEndpoint('not-a-url')).toThrow('格式不正确');
+    expect(() => normalizeEndpoint('ftp://example.com/v1')).toThrow('只支持 http 或 https');
+    expect(() => normalizeEndpoint('https://example.com/v1?key=1')).toThrow('查询参数');
+  });
+
+  it('其他服务的裸域名提示补上 API 路径', () => {
+    expect(() => normalizeEndpoint('https://example.com')).toThrow('请填写到 /v1');
   });
 });
 
@@ -79,7 +95,29 @@ describe('OpenAICompatClient', () => {
       model: 'test-model',
     });
 
-    await expect(client.chat([], [])).rejects.toThrow('Invalid API key');
+    await expect(client.chat([], [])).rejects.toThrow('API Key 无效或已过期');
+  });
+
+  it('网络失败时给出可执行的检查提示', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+
+    const client = new OpenAICompatClient({
+      baseUrl: 'https://example.com/v1',
+      apiKey: 'sk-test',
+      model: 'test-model',
+    });
+
+    await expect(client.chat([], [])).rejects.toThrow('网络异常，请检查连接后重试');
+  });
+
+  it('空模型名在请求前直接拒绝', async () => {
+    const client = new OpenAICompatClient({
+      baseUrl: 'https://example.com/v1',
+      apiKey: 'sk-test',
+      model: '   ',
+    });
+
+    await expect(client.chat([], [])).rejects.toThrow('请先配置模型名称');
   });
 
   it('流式返回时逐段回调并汇总完整消息', async () => {

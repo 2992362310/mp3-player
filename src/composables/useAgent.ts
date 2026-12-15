@@ -214,6 +214,14 @@ function playResult(keyword: string, song: Song | null, from: 'local' | 'online'
   };
 }
 
+/** Agent 会裁剪历史，因此按最后一条 user 定位本次运行的消息尾部 */
+function agentRunTail(messages: AgentMessage[]): AgentMessage[] {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === 'user') return messages.slice(i + 1);
+  }
+  return [];
+}
+
 function normalizeText(text: string): string {
   return text.trim().toLowerCase();
 }
@@ -254,7 +262,7 @@ export function matchLocalSongs(keyword: string, context: AgentSkillContext, lim
 function registerBuiltinSkills() {
   skillRegistry.register({
     name: 'search_songs',
-    description: '按关键词查找歌曲，优先匹配本地数据（收藏、最近播放、队列），找不到才在线搜索。返回 JSON 歌曲列表（type=song_list，items 是歌曲数组，source=local 表示本地命中）。用户想找歌、查歌、看列表时调用；同一轮对话最多调用一次。',
+    description: '按关键词查找歌曲。本地命中只给简要提示、不生成列表；本地没有时请求用户确认后在线搜索。在线搜索完成后，返回与发现页共用同一份数据的 JSON 歌曲列表（type=song_list，items 是歌曲数组）。用户想找歌、查歌、看列表时调用；同一轮对话最多调用一次。',
     dedupe: true,
     parameters: {
       type: 'object',
@@ -267,10 +275,24 @@ function registerBuiltinSkills() {
       const keyword = String(args.keyword || '').trim();
       if (!keyword) return JSON.stringify({ type: 'error', message: '关键词不能为空' });
 
-      // 本地优先：收藏/最近播放/队列/已有结果里能匹配就不请求在线 API
-      const localSongs = matchLocalSongs(keyword, context);
+      // 本地优先：仅给简要提示，不生成列表，也不改动搜索页数据
+      const localSongs = matchLocalSongs(keyword, context, 5);
       if (localSongs.length > 0) {
-        return JSON.stringify(songListResult(keyword, 'local', localSongs, localSongs.length));
+        const brief = localSongs
+          .map((song) => `${song.title} - ${song.artist}`)
+          .join('；');
+        return JSON.stringify({
+          type: 'local_match',
+          count: localSongs.length,
+          message: `本地已有 ${localSongs.length} 首匹配：${brief}。未请求在线搜索，搜索列表保持不变；可直接播放其中一首。`,
+        });
+      }
+
+      if (!context.actions.canSearch(keyword)) {
+        return JSON.stringify({
+          type: 'error',
+          message: '本次对话的在线搜索次数已用完，请基于本地数据回答或换一个说法再试。',
+        });
       }
 
       // 在线搜索消耗 GD API 配额，需用户确认后才会发起
@@ -282,7 +304,13 @@ function registerBuiltinSkills() {
         });
       }
 
-      await context.actions.searchSongs(keyword, context.signal);
+      const searched = await context.actions.searchSongs(keyword, context.signal);
+      if (!searched) {
+        return JSON.stringify({
+          type: 'error',
+          message: '本次对话的在线搜索次数已用完，请基于本地数据回答或换一个说法再试。',
+        });
+      }
       context.actions.revealResults();
       const songs = context.search.filteredResults.slice(0, 10);
       return JSON.stringify(
@@ -312,6 +340,13 @@ function registerBuiltinSkills() {
         return JSON.stringify(playResult(keyword, localSong, 'local'));
       }
 
+      if (!context.actions.canSearch(keyword)) {
+        return JSON.stringify({
+          type: 'error',
+          message: '本次对话的在线搜索次数已用完，请基于本地数据回答或换一个说法再试。',
+        });
+      }
+
       // 在线搜索消耗 GD API 配额，需用户确认后才会发起
       const allowed = await context.actions.confirmOnlineSearch(keyword);
       if (!allowed) {
@@ -321,7 +356,13 @@ function registerBuiltinSkills() {
         });
       }
 
-      await context.actions.searchSongs(keyword, context.signal);
+      const searched = await context.actions.searchSongs(keyword, context.signal);
+      if (!searched) {
+        return JSON.stringify({
+          type: 'error',
+          message: '本次对话的在线搜索次数已用完，无法继续在线找歌；请基于本地数据回答或稍后再试。',
+        });
+      }
       context.actions.revealResults();
       const song = context.search.filteredResults[0];
       if (song) {
@@ -630,7 +671,9 @@ export function useAgent() {
   const { playFromList, playNext, playPrevious } = useAudio();
 
   function createContext(): AgentSkillContext {
+    const ONLINE_SEARCH_BUDGET_PER_RUN = 1;
     const searchedKeywords = new Set<string>();
+    let onlineSearches = 0;
     const signal = controller?.signal ?? undefined;
     let revealed = false;
 
@@ -638,29 +681,40 @@ export function useAgent() {
       signal,
       player,
       search: {
-        keyword: search.keyword,
-        sourceId: search.currentSource,
-        results: search.results,
-        filteredResults: search.filteredResults,
+        // 必须现读现取：搜索会替换 store 里的数组引用，快照会拿到过期数据
+        get keyword() { return search.keyword; },
+        get sourceId() { return search.currentSource; },
+        get results() { return search.results; },
+        get filteredResults() { return search.filteredResults; },
         markQueueFromSearch: () => {
           search.queueFromSearch = true;
         },
       },
       actions: {
+        canSearch: (keyword) => {
+          const normalized = keyword?.trim().toLowerCase();
+          if (normalized && searchedKeywords.has(normalized)) return true;
+          return onlineSearches < ONLINE_SEARCH_BUDGET_PER_RUN;
+        },
         searchSongs: async (keyword, requestSignal) => {
           const activeSignal = requestSignal ?? signal;
-          if (activeSignal?.aborted) return;
+          if (activeSignal?.aborted) return false;
           const normalized = keyword.trim().toLowerCase();
-          if (!normalized || searchedKeywords.has(normalized)) return;
+          if (!normalized) return false;
+          // 同一关键词只算一次预算，避免模型重复确认同一首歌
+          if (searchedKeywords.has(normalized)) return true;
           if (search.keyword.trim().toLowerCase() === normalized && search.results.length > 0) {
             searchedKeywords.add(normalized);
-            return;
+            return true;
           }
+          if (onlineSearches >= ONLINE_SEARCH_BUDGET_PER_RUN) return false;
+          onlineSearches += 1;
+          searchedKeywords.add(normalized);
           if (activeSignal) {
             activeSignal.addEventListener('abort', () => search.cancelActive(), { once: true });
           }
           await search.searchSongs(keyword);
-          searchedKeywords.add(normalized);
+          return true;
         },
         confirmOnlineSearch: (keyword) => store.requestSearchConfirm(keyword),
         playFromList,
@@ -763,14 +817,13 @@ export function useAgent() {
     if (store.busy) return;
 
     const currentRun = ++runId;
+    const runKey = String(currentRun);
     controller = new AbortController();
     const signal = controller.signal;
     store.busy = true;
     store.error = '';
 
-    const history = store.messages.filter((m) => m.role !== 'system');
-    const userMessage: AgentMessage = { role: 'user', content: text };
-    store.setMessages([...history, userMessage, { role: 'assistant', content: '' }]);
+    const history = store.beginRun({ role: 'user', content: text }, runKey);
 
     try {
       const client = new OpenAICompatClient(store.config);
@@ -780,15 +833,18 @@ export function useAgent() {
         systemPrompt: store.config.systemPrompt,
         signal,
         onPartial: (message) => {
-          if (currentRun === runId) store.patchLastAssistant(message);
+          if (currentRun === runId) store.patchStreamingAssistant(runKey, message);
         },
         onStep: (messages) => {
-          if (currentRun === runId) store.setMessages(messages);
+          if (currentRun === runId) store.syncRunMessages(runKey, agentRunTail(messages));
         },
       });
-      if (currentRun === runId) store.setMessages(result.messages);
+      if (currentRun === runId) {
+        store.finishRun(runKey, agentRunTail(result.messages));
+      }
     } catch (e) {
       if (currentRun === runId && (e as Error).name !== 'AbortError') {
+        store.rollbackRun(runKey);
         store.error = (e as Error).message || '请求失败';
       }
     } finally {
@@ -800,12 +856,15 @@ export function useAgent() {
   }
 
   function abort(): void {
+    const stoppedRun = runId;
     runId += 1;
     controller?.abort();
     controller = null;
+    store.rollbackRun(String(stoppedRun), '已停止生成');
+    store.error = '';
     store.busy = false;
     // 卡在“等待用户确认搜索”的流程也要放行，避免 Promise 悬挂
-    store.resolveSearchConfirm(false);
+    store.cancelSearchConfirms();
   }
 
   function clear(): void {

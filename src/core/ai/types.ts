@@ -35,6 +35,21 @@ export interface AgentMessage {
   tool_call_id?: string;
   /** 工具消息对应的 skill 名称，便于界面展示 */
   name?: string;
+  /** UI 层稳定标识，不发送给模型 */
+  id?: string;
+  /** 所属运行批次，不发送给模型 */
+  runId?: string;
+  /** 流式生成中的占位消息，不发送给模型 */
+  streaming?: boolean;
+}
+
+/** 去掉仅供 UI 使用的字段，避免把运行态元数据发给模型 */
+export function toWireMessage(message: AgentMessage): AgentMessage {
+  const wire: AgentMessage = { role: message.role, content: message.content };
+  if (message.tool_calls?.length) wire.tool_calls = message.tool_calls;
+  if (message.tool_call_id) wire.tool_call_id = message.tool_call_id;
+  if (message.name) wire.name = message.name;
+  return wire;
 }
 
 /** 一次模型调用的结果 */
@@ -101,7 +116,10 @@ export interface AgentSkillContext {
     markQueueFromSearch(): void;
   };
   actions: {
-    searchSongs(keyword: string, signal?: AbortSignal): Promise<void>;
+    /** 只读检查：本次运行是否还能发起在线搜索，或该关键词是否已搜索过 */
+    canSearch(keyword?: string): boolean;
+    /** 返回 false 表示本次运行的搜索预算已用完或请求已取消 */
+    searchSongs(keyword: string, signal?: AbortSignal): Promise<boolean>;
     /**
      * 在线搜索前请求用户确认（在线 API 有配额限制）。
      * 返回 true 表示用户允许，false 表示拒绝或已取消。

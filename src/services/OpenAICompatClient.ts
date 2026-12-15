@@ -11,6 +11,7 @@ import type {
   AgentToolDefinition,
   ChatCompletionResult,
 } from '../core/ai/types';
+import { formatUserError } from '../utils/errors';
 
 export interface OpenAICompatConfig {
   baseUrl: string;
@@ -71,7 +72,29 @@ interface PendingToolCall {
 export function normalizeEndpoint(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
   if (!trimmed) throw new Error('请先配置模型服务地址');
-  if (trimmed.endsWith('/chat/completions')) return trimmed;
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new Error('模型服务地址格式不正确，请输入完整的 http(s) 地址');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('模型服务地址只支持 http 或 https');
+  }
+  if (url.search || url.hash) {
+    throw new Error('模型服务地址不要包含查询参数或 #，请填写到 /v1 为止');
+  }
+
+  const path = url.pathname.replace(/\/+$/, '');
+  if (path.endsWith('/chat/completions')) return trimmed;
+  // OpenAI 官方地址常见写法是裸域名，自动补到标准端点
+  if (url.hostname === 'api.openai.com' && (path === '' || path === '/')) {
+    return 'https://api.openai.com/v1/chat/completions';
+  }
+  if (path === '' || path === '/') {
+    throw new Error('模型服务地址缺少 API 路径，请填写到 /v1，例如 https://api.openai.com/v1');
+  }
   return `${trimmed}/chat/completions`;
 }
 
@@ -84,8 +107,10 @@ export class OpenAICompatClient implements AgentChatClient {
     signal?: AbortSignal,
     onPartial?: AgentPartialCallback,
   ): Promise<ChatCompletionResult> {
+    const model = this.config.model.trim();
+    if (!model) throw new Error('请先配置模型名称');
     const payload: Record<string, unknown> = {
-      model: this.config.model.trim(),
+      model,
       messages,
       temperature: this.config.temperature ?? 0.7,
     };
@@ -108,18 +133,19 @@ export class OpenAICompatClient implements AgentChatClient {
       });
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw e;
-      throw new Error(`连接模型服务失败：${(e as Error).message || '未知错误'}`);
+      throw new Error(formatUserError(e, '连接模型服务失败，请检查地址或稍后再试'));
     }
 
     if (!response.ok) {
-      let message = `模型服务返回 HTTP ${response.status}`;
+      let detail = `HTTP ${response.status}`;
       try {
         const errorData = (await response.json()) as RawCompletion;
-        message = errorData.error?.message || message;
+        const serverMessage = errorData.error?.message?.trim();
+        if (serverMessage) detail = `${serverMessage}（HTTP ${response.status}）`;
       } catch {
         // 保留默认错误信息
       }
-      throw new Error(message);
+      throw new Error(formatUserError(detail, `模型服务返回 HTTP ${response.status}`));
     }
 
     const contentType = response.headers?.get?.('content-type') || '';
@@ -219,7 +245,9 @@ export class OpenAICompatClient implements AgentChatClient {
           } catch {
             continue;
           }
-          if (chunk.error?.message) throw new Error(chunk.error.message);
+          if (chunk.error?.message) {
+            throw new Error(formatUserError(chunk.error.message, '模型流式返回错误'));
+          }
 
           const choice = chunk.choices?.[0];
           if (!choice) continue;

@@ -387,17 +387,6 @@ function flashMessage(text: string, duration = 3000) {
   }, duration);
 }
 
-const BACKUP_EXTRA_KEYS = [
-  'recentPlays',
-  'listeningStats',
-  'appTheme',
-  'themeCustomize',
-  'globalBackgroundUrl',
-  'globalBackgroundOpacity',
-  'agentConfig',
-  'agentMessages',
-];
-
 function exportPlaylists() {
   const agentConfig = storage.get<Record<string, unknown>>('agentConfig', {});
   const json = playlists.exportData(player.favorites, {
@@ -438,13 +427,7 @@ function onImportFile(e: Event) {
         `${result.songsAdded} 首歌`,
       ];
       if (favoritesAdded > 0) parts.push(`${favoritesAdded} 个收藏`);
-      let extrasRestored = 0;
-      for (const key of BACKUP_EXTRA_KEYS) {
-        if (key in (result.extras || {})) {
-          storage.set(key, result.extras[key]);
-          extrasRestored += 1;
-        }
-      }
+      const extrasRestored = playlists.restoreBackupExtras(result.extras);
       if (extrasRestored > 0) parts.push(`${extrasRestored} 项偏好/统计（刷新后生效）`);
       flashMessage(`导入完成：${parts.join('，')}`, 5000);
     } catch (err) {

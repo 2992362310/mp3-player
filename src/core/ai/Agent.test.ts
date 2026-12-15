@@ -30,7 +30,8 @@ function makeContext(): AgentSkillContext {
       markQueueFromSearch: vi.fn(),
     },
     actions: {
-      searchSongs: vi.fn(async () => {}),
+      canSearch: vi.fn(() => true),
+      searchSongs: vi.fn(async () => true),
       confirmOnlineSearch: vi.fn(async () => true),
       playFromList: vi.fn(),
       playNext: vi.fn(),
@@ -290,7 +291,26 @@ describe('Agent', () => {
     const result = await agent.run('loop');
 
     expect(result.answer).toContain('上限');
+    expect(result.messages[result.messages.length - 1]).toEqual({
+      role: 'assistant',
+      content: '工具调用次数已达上限，请换个说法再试。',
+    });
     expect(client.chat).toHaveBeenCalledTimes(6);
+  });
+
+  it('自定义 systemPrompt 追加在默认提示词之后', async () => {
+    const chat = vi.fn(
+      (..._args: Parameters<AgentChatClient['chat']>) => Promise.resolve(answer('你好')),
+    );
+    const agent = new Agent({ chat }, new SkillRegistry(), makeContext());
+
+    await agent.run('你好', { systemPrompt: '只回答一个字' });
+
+    const sentMessages = chat.mock.calls[0][0] as AgentMessage[];
+    const prompt = sentMessages[0].content as string;
+    expect(prompt).toContain('你是一个音乐播放器的助手');
+    expect(prompt).toContain('只回答一个字');
+    expect(prompt.indexOf('你是一个音乐播放器的助手')).toBeLessThan(prompt.indexOf('只回答一个字'));
   });
 
   it('取消时抛出 AbortError', async () => {
@@ -303,5 +323,74 @@ describe('Agent', () => {
       name: 'AbortError',
     });
     expect(client.chat).not.toHaveBeenCalled();
+  });
+
+  it('不会把 UI 运行态元数据发给模型', async () => {
+    const chat = vi.fn(
+      (..._args: Parameters<AgentChatClient['chat']>) => Promise.resolve(answer('你好')),
+    );
+    const agent = new Agent({ chat }, new SkillRegistry(), makeContext());
+
+    await agent.run('你好', {
+      history: [{ role: 'user', content: '上一句', id: 'ui-1', runId: 'run-1', streaming: true }],
+    });
+
+    const sentMessages = chat.mock.calls[0][0] as AgentMessage[];
+    expect(sentMessages.every((m) => !('id' in m) && !('runId' in m) && !('streaming' in m))).toBe(true);
+  });
+
+  it('送入模型的历史限制条数并裁掉过长内容', async () => {
+    const chat = vi.fn(
+      (..._args: Parameters<AgentChatClient['chat']>) => Promise.resolve(answer('你好')),
+    );
+    const agent = new Agent({ chat }, new SkillRegistry(), makeContext());
+    const history = Array.from({ length: 30 }, (_, i) => ({
+      role: 'user' as const,
+      content: `旧消息${i}`,
+    }));
+
+    await agent.run('新问题', { history });
+
+    const sentMessages = chat.mock.calls[0][0] as AgentMessage[];
+    expect(sentMessages.filter((m) => m.content?.startsWith('旧消息'))).toHaveLength(12);
+    expect(sentMessages.some((m) => m.content === '旧消息0')).toBe(false);
+    expect(sentMessages.some((m) => m.content === '旧消息29')).toBe(true);
+  });
+
+  it('单条超长历史不会送入模型', async () => {
+    const chat = vi.fn(
+      (..._args: Parameters<AgentChatClient['chat']>) => Promise.resolve(answer('你好')),
+    );
+    const agent = new Agent({ chat }, new SkillRegistry(), makeContext());
+    const tooLong = '长'.repeat(13000);
+
+    await agent.run('新问题', {
+      history: [{ role: 'user', content: '短历史' }, { role: 'user', content: tooLong }],
+    });
+
+    const sentMessages = chat.mock.calls[0][0] as AgentMessage[];
+    expect(sentMessages.some((m) => m.content === tooLong)).toBe(false);
+    expect(sentMessages.some((m) => m.content === '短历史')).toBe(true);
+  });
+
+  it('超长工具结果会被截断后再回传模型', async () => {
+    const registry = new SkillRegistry();
+    registry.register({
+      name: 'huge',
+      description: '',
+      parameters: {},
+      execute: () => 'x'.repeat(5000),
+    });
+    let index = 0;
+    const responses = [requestTool(toolCall('c1', 'huge', {})), answer('完成')];
+    const client: AgentChatClient = { chat: vi.fn(async () => responses[index++]) };
+    const agent = new Agent(client, registry, makeContext());
+
+    const result = await agent.run('test');
+    const toolMessage = result.messages.find((m) => m.role === 'tool');
+    const content = toolMessage?.content ?? '';
+
+    expect(content.length).toBeLessThanOrEqual(4000);
+    expect(content).toContain('已截断');
   });
 });

@@ -102,7 +102,7 @@
         <p v-if="settingsSaved" class="agent-settings-saved" role="status">{{ settingsSaved }}</p>
       </div>
 
-      <div v-if="view === 'chat'" ref="listEl" class="agent-messages main-scroll">
+      <div v-if="view === 'chat'" ref="listEl" class="agent-messages main-scroll" @scroll="onMessagesScroll">
         <div v-if="visibleMessages.length === 0 && agent.configured" class="agent-welcome">
           <div class="agent-welcome-mark"><SketchIcon name="sparkle" :size="28" /></div>
           <p class="agent-welcome-title">想听什么？跟我说说。</p>
@@ -119,7 +119,7 @@
           </div>
         </div>
 
-        <template v-for="(message, index) in visibleMessages" :key="index">
+        <template v-for="(message, index) in visibleMessages" :key="message.id ?? index">
           <div v-if="message.role === 'tool'" class="agent-tool">
             <details>
               <summary>{{ message.name ? `工具：${message.name}` : '工具结果' }}</summary>
@@ -210,12 +210,16 @@ const input = ref('');
 const minimized = ref(false);
 const panelEl = ref<HTMLElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
+const stickToBottom = ref(true);
 const position = ref<Position | null>(storage.get<Position | null>('agentPanelPosition', null));
 const fabPosition = ref<Position | null>(storage.get<Position | null>('agentFabPosition', null));
 const view = ref<'chat' | 'settings'>('chat');
 const settingsDraft = ref<AgentConfig>({ ...agent.config });
 const settingsSaved = ref('');
 let settingsSavedTimer: ReturnType<typeof setTimeout> | null = null;
+const AUTO_SCROLL_THRESHOLD = 96;
+let scrollFrame = 0;
+let scrollPending = false;
 
 const suggestions = ['播放周杰伦的歌', '搜一下稻香', '下一首'];
 
@@ -233,6 +237,7 @@ function openPanel() {
     return;
   }
   minimized.value = false;
+  stickToBottom.value = true;
   ui.openAgentPanel();
 }
 
@@ -359,12 +364,29 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', onResize);
   if (settingsSavedTimer) clearTimeout(settingsSavedTimer);
+  if (scrollFrame) cancelAnimationFrame(scrollFrame);
 });
 
+function isNearBottom(): boolean {
+  const el = listEl.value;
+  if (!el) return true;
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= AUTO_SCROLL_THRESHOLD;
+}
+
+function onMessagesScroll() {
+  stickToBottom.value = isNearBottom();
+}
+
 function scrollToLatest() {
+  if (!stickToBottom.value || scrollPending) return;
+  scrollPending = true;
   void nextTick(() => {
-    requestAnimationFrame(() => {
-      if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollPending = false;
+      scrollFrame = 0;
+      const el = listEl.value;
+      if (!el || !stickToBottom.value) return;
+      el.scrollTop = el.scrollHeight;
     });
   });
 }
@@ -387,38 +409,102 @@ function displayContent(message: AgentMessage): string {
   return '';
 }
 
+function toolText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function toolNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function toolObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
 function toolDisplay(message: AgentMessage): string {
   const content = message.content || '';
-  if (message.name !== 'search_songs' && message.name !== 'play_song') return content;
-
+  let data: Record<string, unknown>;
   try {
-    const data = JSON.parse(content) as {
-      type?: string;
-      keyword?: string;
-      total?: number;
-      items?: Array<{ title: string; artist: string; sourceId?: string }>;
-      ok?: boolean;
-      song?: { title: string; artist: string } | null;
-      message?: string;
-    };
-
-    if (data.type === 'song_list' && Array.isArray(data.items)) {
-      if (data.items.length === 0) return `没有找到与「${data.keyword || ''}」相关的歌曲`;
-      const list = data.items
-        .map((song, index) => `${index + 1}. ${song.title} - ${song.artist}${song.sourceId ? ` [${song.sourceId}]` : ''}`)
-        .join('\n');
-      const more = typeof data.total === 'number' && data.total > data.items.length
-        ? `\n共 ${data.total} 首，展示前 ${data.items.length} 首。`
-        : '';
-      return `${list}${more}`;
-    }
-
-    if (data.type === 'play_result') {
-      if (data.ok && data.song) return `已播放：${data.song.title} - ${data.song.artist}`;
-      return data.message || '播放失败';
-    }
+    const parsed: unknown = JSON.parse(content);
+    const object = toolObject(parsed);
+    if (!object) return content;
+    data = object;
   } catch {
     return content;
+  }
+
+  const type = toolText(data.type);
+  const items = Array.isArray(data.items) ? data.items : [];
+
+  if (type === 'song_list') {
+    const keyword = toolText(data.keyword);
+    if (items.length === 0) return keyword ? `没有找到与「${keyword}」相关的歌曲` : '没有相关歌曲';
+    const list = items
+      .map((raw, index) => {
+        const song = toolObject(raw) ?? {};
+        const title = toolText(song.title);
+        const artist = toolText(song.artist);
+        const sourceId = toolText(song.sourceId);
+        return `${index + 1}. ${title} - ${artist}${sourceId ? ` [${sourceId}]` : ''}`;
+      })
+      .join('\n');
+    const total = toolNumber(data.total);
+    const more = total !== undefined && total > items.length
+      ? `\n共 ${total} 首，展示前 ${items.length} 首。`
+      : '';
+    return `${list}${more}`;
+  }
+
+  if (type === 'local_match') {
+    return toolText(data.message) || `本地匹配到 ${toolNumber(data.count) ?? 0} 首歌曲`;
+  }
+
+  if (type === 'play_result') {
+    const song = toolObject(data.song);
+    if (data.ok && song) return `已播放：${toolText(song.title)} - ${toolText(song.artist)}`;
+    return toolText(data.message) || '播放失败';
+  }
+
+  if (type === 'error') return toolText(data.message) || '工具执行失败';
+
+  if (type === 'playlist_list') {
+    if (items.length === 0) return '还没有创建歌单';
+    return items.map((raw) => {
+      const playlist = toolObject(raw) ?? {};
+      return `${toolText(playlist.name)}（${toolNumber(playlist.count) ?? 0} 首）`;
+    }).join('\n');
+  }
+
+  if (type === 'playlist_result') {
+    if (!data.ok) return toolText(data.message) || '歌单操作失败';
+    const action = toolText(data.action);
+    if (action === 'create') return `已创建歌单「${toolText(data.name)}」`;
+    if (action === 'add_current') return '已把当前歌曲加入歌单';
+    if (action === 'play') return '已开始播放歌单';
+    return '歌单操作已完成';
+  }
+
+  if (type === 'sleep_timer') {
+    if (data.stopped) return '已关闭睡眠定时';
+    const minutes = toolNumber(data.minutes);
+    if (data.ok && minutes) return `已设置 ${minutes} 分钟后停止播放`;
+    if (data.active) return `定时中，剩余 ${toolText(data.remaining)}`;
+    return '当前没有睡眠定时';
+  }
+
+  if (type === 'stats') {
+    return `累计播放 ${toolNumber(data.totalPlays) ?? 0} 首，约 ${toolNumber(data.totalHours) ?? 0} 小时；涉及 ${toolNumber(data.uniqueSongs) ?? 0} 首歌、${toolNumber(data.uniqueArtists) ?? 0} 位歌手。`;
+  }
+
+  if (type === 'lyrics') {
+    if (items.length === 0) return '当前歌曲没有歌词';
+    return items.map((raw) => {
+      const line = toolObject(raw) ?? {};
+      const translation = toolText(line.translation);
+      return `${toolNumber(line.index) ?? ''}. ${toolText(line.text)}${translation ? ` / ${translation}` : ''}`;
+    }).join('\n');
   }
 
   return content;

@@ -68,4 +68,32 @@ describe('playlist store', () => {
     expect(() => store.importData('{')).toThrow('文件格式不正确');
     expect(() => store.importData('{"app":"other"}')).toThrow('不是听歌导出的数据文件');
   });
+
+  it('恢复备份时保留本机 API Key，其余配置按备份恢复', () => {
+    const store = usePlaylistStore();
+    data.set('agentConfig', {
+      baseUrl: 'https://local.example/v1',
+      apiKey: 'sk-local',
+      model: 'local-model',
+    });
+
+    const restored = store.restoreBackupExtras({
+      agentConfig: {
+        baseUrl: 'https://backup.example/v1',
+        apiKey: '',
+        model: 'backup-model',
+        systemPrompt: '备份提示词',
+      },
+      appTheme: 'mint',
+    });
+
+    expect(restored).toBe(2);
+    expect(data.get('agentConfig')).toEqual({
+      baseUrl: 'https://backup.example/v1',
+      apiKey: 'sk-local',
+      model: 'backup-model',
+      systemPrompt: '备份提示词',
+    });
+    expect(data.get('appTheme')).toBe('mint');
+  });
 });

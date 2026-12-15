@@ -5,7 +5,7 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import storage from '../core/storage';
-import type { AgentMessage } from '../core/ai/types';
+import { toWireMessage, type AgentMessage } from '../core/ai/types';
 
 export interface AgentConfig {
   baseUrl: string;
@@ -43,10 +43,30 @@ export const useAgentStore = defineStore('agent', () => {
   );
   const busy = ref(false);
   const error = ref('');
-  /** 待用户确认的在线搜索请求；null 表示没有在途确认 */
+  /** 当前展示给用户的确认请求；null 表示没有在途确认 */
   const pendingSearchConfirm = ref<SearchConfirmRequest | null>(null);
-  let confirmResolve: ((ok: boolean) => void) | null = null;
+  const confirmQueue: Array<SearchConfirmRequest & { resolve: (ok: boolean) => void }> = [];
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 当前正在流式生成/执行工具的批次；仅存在于内存中 */
+  let activeRunId: string | null = null;
+  let messageSeq = 0;
+
+  function trimMessages(list: AgentMessage[]): AgentMessage[] {
+    return list.length > MESSAGE_HISTORY_LIMIT ? list.slice(-MESSAGE_HISTORY_LIMIT) : list;
+  }
+
+  function withRunMeta(message: AgentMessage, runId: string, streaming = false): AgentMessage {
+    messageSeq += 1;
+    const meta = { id: `${runId}:${message.role}:${messageSeq}`, runId };
+    return streaming ? { ...message, ...meta, streaming: true } : { ...message, ...meta };
+  }
+
+  function findRunUserIndex(list: AgentMessage[], runId: string): number {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i].runId === runId && list[i].role === 'user') return i;
+    }
+    return -1;
+  }
 
   function persistNow() {
     if (persistTimer) clearTimeout(persistTimer);
@@ -72,53 +92,131 @@ export const useAgentStore = defineStore('agent', () => {
     storage.set('agentConfig', config.value);
   }
 
-  function setMessages(next: AgentMessage[]) {
-    messages.value = next;
+  /**
+   * 开启一次运行：返回发给模型的干净历史，并在界面追加用户消息和流式占位气泡。
+   * 上一条运行若异常残留（例如页面刷新前的 abort），会在这里被清掉。
+   */
+  function beginRun(userMessage: AgentMessage, runId: string): AgentMessage[] {
+    if (activeRunId && activeRunId !== runId) rollbackRun(activeRunId);
+    const uiHistory = messages.value
+      .filter((m) => m.role !== 'system' && !m.streaming && m.runId !== runId);
+    messages.value = trimMessages([
+      ...uiHistory,
+      withRunMeta(userMessage, runId),
+      withRunMeta({ role: 'assistant', content: '' }, runId, true),
+    ]);
+    activeRunId = runId;
+    schedulePersist();
+    return uiHistory.map(toWireMessage);
+  }
+
+  /** 只更新本次运行里处于 streaming 状态的助手气泡，绝不误改上一轮回答 */
+  function patchStreamingAssistant(runId: string, patch: AgentMessage) {
+    if (activeRunId !== runId) return;
+    const list = messages.value.slice();
+    let index = list.length - 1;
+    while (index >= 0) {
+      const message = list[index];
+      if (message.runId === runId && message.role === 'assistant' && message.streaming) break;
+      index -= 1;
+    }
+    const base = index >= 0 ? list[index] : { role: 'assistant' as const, content: '' as const };
+    let id = base.id;
+    if (!id) {
+      messageSeq += 1;
+      id = `${runId}:assistant:${messageSeq}`;
+    }
+    const merged: AgentMessage = {
+      ...toWireMessage(base),
+      ...toWireMessage(patch),
+      role: 'assistant',
+      id,
+      runId,
+      streaming: true,
+    };
+    if (index >= 0) list[index] = merged;
+    else list.push(merged);
+    messages.value = trimMessages(list);
     schedulePersist();
   }
 
-  function patchLastAssistant(patch: Partial<AgentMessage>) {
+  /** 用 Agent 的最新消息替换本次运行的尾部，保留用户消息和此前历史 */
+  function syncRunMessages(runId: string, next: AgentMessage[]) {
+    if (activeRunId !== runId) return;
     const list = messages.value.slice();
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      if (list[i].role === 'assistant') {
-        list[i] = { ...list[i], ...patch };
-        messages.value = list;
-        schedulePersist();
-        return;
-      }
-    }
-    messages.value = [...list, { role: 'assistant', content: '', ...patch }];
+    const userIndex = findRunUserIndex(list, runId);
+    if (userIndex < 0) return;
+    const tail = next
+      .filter((m) => m.role !== 'system')
+      .map((m) => withRunMeta(toWireMessage(m), runId));
+    messages.value = trimMessages([...list.slice(0, userIndex + 1), ...tail]);
+    schedulePersist();
+  }
+
+  /** 成功收尾：最后一次同步后关闭该运行批次 */
+  function finishRun(runId: string, next: AgentMessage[]) {
+    if (activeRunId !== runId) return;
+    syncRunMessages(runId, next);
+    activeRunId = null;
+  }
+
+  /** abort/失败时丢弃半截助手与工具消息，可选保留一句干净的停止提示 */
+  function rollbackRun(runId: string, notice?: string) {
+    if (activeRunId !== runId) return;
+    const list = messages.value.slice();
+    const userIndex = findRunUserIndex(list, runId);
+    const kept = userIndex >= 0
+      ? list.slice(0, userIndex + 1)
+      : list.filter((m) => m.runId !== runId);
+    messages.value = trimMessages(
+      notice
+        ? [...kept, withRunMeta({ role: 'assistant', content: notice }, runId)]
+        : kept,
+    );
+    activeRunId = null;
     schedulePersist();
   }
 
   function clearMessages() {
     messages.value = [];
     error.value = '';
-    resolveSearchConfirm(false);
+    activeRunId = null;
+    cancelSearchConfirms();
     persistNow();
   }
 
   /**
-   * 请求用户确认在线搜索。同一时间只保留一个待确认请求；
-   * 新请求进来时旧的按取消处理，避免悬挂的 Promise 卡死流程。
+   * 请求用户确认在线搜索。确认请求按调用顺序排队，新的请求不会取消旧的。
    */
   function requestSearchConfirm(keyword: string): Promise<boolean> {
-    resolveSearchConfirm(false);
-    pendingSearchConfirm.value = { keyword };
     return new Promise<boolean>((resolve) => {
-      confirmResolve = resolve;
+      confirmQueue.push({ keyword, resolve });
+      syncPendingConfirm();
     });
   }
 
+  function syncPendingConfirm() {
+    const current = confirmQueue[0];
+    pendingSearchConfirm.value = current ? { keyword: current.keyword } : null;
+  }
+
+  /** 用户答复当前请求，随后自动展示队列里的下一条 */
   function resolveSearchConfirm(ok: boolean) {
-    if (!confirmResolve) {
+    const current = confirmQueue.shift();
+    if (!current) {
       pendingSearchConfirm.value = null;
       return;
     }
-    const resolve = confirmResolve;
-    confirmResolve = null;
+    current.resolve(ok);
+    syncPendingConfirm();
+  }
+
+  /** abort/清空时取消所有在途确认，避免 Promise 悬挂 */
+  function cancelSearchConfirms() {
+    while (confirmQueue.length > 0) {
+      confirmQueue.shift()?.resolve(false);
+    }
     pendingSearchConfirm.value = null;
-    resolve(ok);
   }
 
   return {
@@ -129,10 +227,14 @@ export const useAgentStore = defineStore('agent', () => {
     pendingSearchConfirm,
     configured,
     patchConfig,
-    setMessages,
-    patchLastAssistant,
+    beginRun,
+    patchStreamingAssistant,
+    syncRunMessages,
+    finishRun,
+    rollbackRun,
     clearMessages,
     requestSearchConfirm,
     resolveSearchConfirm,
+    cancelSearchConfirms,
   };
 });
