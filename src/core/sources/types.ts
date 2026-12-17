@@ -203,6 +203,62 @@ export interface SourceFeatures {
   searchPlaylist?: boolean;
 }
 
+/** 自定义音源字段映射：只支持普通点号路径，不允许表达式或代码 */
+export interface CustomSourceMapping {
+  /** 歌曲数组在响应中的路径，空字符串表示响应本身是数组 */
+  listPath: string;
+  /** 歌曲 ID 在单项中的路径 */
+  idPath: string;
+  /** 歌名在单项中的路径 */
+  titlePath: string;
+  /** 歌手在单项中的路径 */
+  artistPath: string;
+  /** 专辑在单项中的路径 */
+  albumPath?: string;
+  /** 封面在单项中的路径 */
+  coverPath?: string;
+  /** 时长（秒）在单项中的路径 */
+  durationPath?: string;
+  /** 播放地址在单项中的路径 */
+  playUrlPath?: string;
+  /** 歌词文本在单项中的路径 */
+  lyricPath?: string;
+  /** 总数在响应中的路径 */
+  totalPath?: string;
+}
+
+/** 用户通过 Agent 添加的声明式 HTTP 音源配置（纯 JSON，不含函数） */
+export interface CustomSourceConfig {
+  /** 实际音源 id，统一以 custom_ 开头，避免覆盖内置音源 */
+  id: string;
+  /** 展示名称 */
+  name: string;
+  /** 搜索地址模板，支持 {keyword} / {page} / {pageSize} / {apiKey} */
+  searchUrl: string;
+  /** 播放地址模板，支持 {id} / {url} / {apiKey}；playUrlPath 优先 */
+  playUrlTemplate?: string;
+  /** 歌词地址模板，支持 {id} / {apiKey} */
+  lyricUrlTemplate?: string;
+  /** 字段映射 */
+  mapping: CustomSourceMapping;
+  /** 附加请求头 */
+  headers?: Record<string, string>;
+  /** API Key：备份时不导出，导入时保留本机值 */
+  apiKey?: string;
+  /** API Key 放在 header 还是 query，默认 header */
+  apiKeyIn?: 'header' | 'query';
+  /** header 名或 query 参数名，默认 Authorization / apiKey */
+  apiKeyName?: string;
+  /** header 值前缀，默认 Bearer ；传空字符串表示原样发送 */
+  apiKeyPrefix?: string;
+  /** 是否启用 */
+  enabled?: boolean;
+  /** 优先级，默认 20 */
+  priority?: number;
+  /** 单次请求超时毫秒，默认 8000 */
+  timeoutMs?: number;
+}
+
 /**
  * 音源插件接口
  * 所有音源插件必须实现此接口

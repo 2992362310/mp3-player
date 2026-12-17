@@ -30,6 +30,10 @@ const MESSAGE_PERSIST_DELAY = 500;
 
 export interface SearchConfirmRequest {
   keyword: string;
+  /** 自定义确认标题，缺省时使用在线搜索提示 */
+  title?: string;
+  /** 自定义确认说明，缺省时使用 GD 配额提示 */
+  message?: string;
 }
 
 export const useAgentStore = defineStore('agent', () => {
@@ -188,16 +192,29 @@ export const useAgentStore = defineStore('agent', () => {
   /**
    * 请求用户确认在线搜索。确认请求按调用顺序排队，新的请求不会取消旧的。
    */
-  function requestSearchConfirm(keyword: string): Promise<boolean> {
+  function requestSearchConfirm(
+    keyword: string,
+    options?: Pick<SearchConfirmRequest, 'title' | 'message'>,
+  ): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      confirmQueue.push({ keyword, resolve });
+      confirmQueue.push({
+        keyword,
+        ...(options?.title ? { title: options.title } : {}),
+        ...(options?.message ? { message: options.message } : {}),
+        resolve,
+      });
       syncPendingConfirm();
     });
   }
 
   function syncPendingConfirm() {
     const current = confirmQueue[0];
-    pendingSearchConfirm.value = current ? { keyword: current.keyword } : null;
+    if (!current) {
+      pendingSearchConfirm.value = null;
+      return;
+    }
+    const { resolve: _resolve, ...request } = current;
+    pendingSearchConfirm.value = request;
   }
 
   /** 用户答复当前请求，随后自动展示队列里的下一条 */

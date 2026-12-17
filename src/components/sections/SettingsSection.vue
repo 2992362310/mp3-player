@@ -53,6 +53,22 @@
               </div>
               <p class="setting-hint">填写后可在上方启用 Jamendo 音源（非商用约 3.5 万次请求/月）。</p>
             </template>
+
+            <p class="setting-lead spaced">自定义音源：</p>
+            <div v-if="search.customSources.length" class="source-list">
+              <div v-for="s in search.customSources" :key="s.id" class="source-item custom-source-item">
+                <span>{{ s.name }} <small>{{ s.id }}</small></span>
+                <div class="action-row">
+                  <button type="button" class="btn-action" @click="toggleCustomSource(s.id, s.enabled === false)">
+                    {{ s.enabled === false ? '启用' : '停用' }}
+                  </button>
+                  <button type="button" class="btn-action" @click="removeCustomSource(s.id)">删除</button>
+                </div>
+              </div>
+            </div>
+            <p v-else class="setting-hint">
+              还没有自定义音源。可在 AI 助手里说“帮我添加一个 HTTP 音源”，提供接口地址与字段映射。
+            </p>
           </div>
         </section>
 
@@ -293,6 +309,21 @@ function toggleSource(sourceId: string, enabled: boolean) {
   search.setSourceEnabled(sourceId, enabled);
 }
 
+function toggleCustomSource(id: string, enabled: boolean) {
+  if (!enabled && search.enabledSources.length <= 1) {
+    flashData('请至少保留一个启用的音源');
+    return;
+  }
+  search.setCustomSourceEnabled(id, enabled);
+  flashData(enabled ? '已启用自定义音源' : '已停用自定义音源');
+}
+
+function removeCustomSource(id: string) {
+  if (!window.confirm(`确定删除自定义音源「${id}」吗？`)) return;
+  search.removeCustomSource(id);
+  flashData('已删除自定义音源');
+}
+
 /* ===== 数据维护 ===== */
 const dataToast = ref('');
 let dataToastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -398,6 +429,15 @@ async function checkUpdate() {
 .source-list {
   display: grid;
   gap: 10px;
+}
+
+.custom-source-item {
+  align-items: center;
+}
+
+.custom-source-item small {
+  margin-left: 6px;
+  color: var(--faint);
 }
 
 .jamendo-config {

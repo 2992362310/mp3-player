@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import type { Song } from '../core/sources/types';
+import type { CustomSourceConfig, Song } from '../core/sources/types';
 import { serializeSong, songKey } from '../core/song';
 import storage from '../core/storage';
 
@@ -21,6 +21,7 @@ const BACKUP_EXTRA_KEYS = [
   'globalBackgroundOpacity',
   'agentConfig',
   'agentMessages',
+  'customSources',
 ];
 
 function createId(): string {
@@ -211,6 +212,18 @@ export const usePlaylistStore = defineStore('playlist', () => {
           ...incomingConfig,
           apiKey: typeof current.apiKey === 'string' ? current.apiKey : '',
         });
+      } else if (key === 'customSources') {
+        const currentSources = storage.get<CustomSourceConfig[]>('customSources', []);
+        const currentKeys = new Map(
+          currentSources.map((source) => [source.id, source.apiKey || '']),
+        );
+        const incomingSources = Array.isArray(extras[key])
+          ? extras[key] as CustomSourceConfig[]
+          : [];
+        storage.set(key, incomingSources.map((source) => ({
+          ...source,
+          apiKey: currentKeys.get(source.id) || '',
+        })));
       } else {
         storage.set(key, extras[key]);
       }

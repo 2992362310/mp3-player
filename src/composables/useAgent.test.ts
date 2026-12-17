@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AgentSkillContext } from '../core/ai/types';
-import type { Song } from '../core/sources/types';
-import { matchLocalSongs } from './useAgent';
+import type { CustomSourceConfig, Song } from '../core/sources/types';
+import { listAgentSkills, matchLocalSongs } from './useAgent';
 
 function song(id: string, title: string, artist: string): Song {
   return { id, title, artist, sourceId: 'netease' };
@@ -66,5 +66,36 @@ describe('matchLocalSongs 本地优先匹配', () => {
     const many = Array.from({ length: 15 }, (_, i) => song(`s${i}`, `稻香版${i}`, '歌手'));
     const ctx = context({ favorites: many });
     expect(matchLocalSongs('稻香', ctx)).toHaveLength(10);
+  });
+});
+
+describe('manage_sources skill', () => {
+  it('已注册并支持列出自定义音源', async () => {
+    const skill = listAgentSkills().find((item) => item.name === 'manage_sources');
+    expect(skill).toBeDefined();
+    expect((skill?.parameters as { required?: string[] }).required).toEqual(['action']);
+
+    const ctx = {
+      sources: { list: () => [] },
+    } as unknown as AgentSkillContext;
+    const result = await skill?.execute({ action: 'list' }, ctx);
+    expect(JSON.parse(String(result))).toMatchObject({
+      type: 'source_result',
+      action: 'list',
+      ok: true,
+      sources: [],
+    });
+  });
+
+  it('局部更新映射时不会用空路径覆盖已有字段', async () => {
+    const skill = listAgentSkills().find((item) => item.name === 'manage_sources')!;
+    const update = vi.fn((_id: string, patch: Partial<CustomSourceConfig>) => patch as CustomSourceConfig);
+    const ctx = {
+      sources: { update },
+    } as unknown as AgentSkillContext;
+
+    await skill.execute({ action: 'update', id: 'custom_x', mapping: { listPath: 'data' } }, ctx);
+
+    expect(update.mock.calls[0][1].mapping).toEqual({ listPath: 'data' });
   });
 });

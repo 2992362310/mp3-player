@@ -14,7 +14,7 @@ import { useAudio } from './useAudio';
 import { SkillRegistry } from '../core/ai/SkillRegistry';
 import { Agent } from '../core/ai/Agent';
 import type { AgentMessage, AgentSkill, AgentSkillContext } from '../core/ai/types';
-import type { Song } from '../core/sources/types';
+import type { CustomSourceConfig, Song } from '../core/sources/types';
 import {
   THEME_IDS,
   THEME_PRESETS,
@@ -259,6 +259,101 @@ export function matchLocalSongs(keyword: string, context: AgentSkillContext, lim
   return [...exact, ...partial].slice(0, limit);
 }
 
+function optionalString(args: Record<string, unknown>, key: string): string | undefined {
+  if (!(key in args) || args[key] === undefined || args[key] === null) return undefined;
+  return String(args[key]);
+}
+
+function readHeaders(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const headers: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string') headers[key] = item;
+  }
+  return headers;
+}
+
+function readMapping(value: unknown): CustomSourceConfig['mapping'] {
+  const mapping = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return {
+    listPath: String(mapping.listPath || ''),
+    idPath: String(mapping.idPath || ''),
+    titlePath: String(mapping.titlePath || ''),
+    artistPath: String(mapping.artistPath || ''),
+    ...(optionalString(mapping, 'albumPath') ? { albumPath: String(mapping.albumPath) } : {}),
+    ...(optionalString(mapping, 'coverPath') ? { coverPath: String(mapping.coverPath) } : {}),
+    ...(optionalString(mapping, 'durationPath') ? { durationPath: String(mapping.durationPath) } : {}),
+    ...(optionalString(mapping, 'playUrlPath') ? { playUrlPath: String(mapping.playUrlPath) } : {}),
+    ...(optionalString(mapping, 'lyricPath') ? { lyricPath: String(mapping.lyricPath) } : {}),
+    ...(optionalString(mapping, 'totalPath') ? { totalPath: String(mapping.totalPath) } : {}),
+  };
+}
+
+function readSourceConfig(args: Record<string, unknown>): CustomSourceConfig {
+  const headers = readHeaders(args.headers);
+  return {
+    id: String(args.id || args.name || ''),
+    name: String(args.name || args.id || ''),
+    searchUrl: String(args.searchUrl || ''),
+    ...(optionalString(args, 'playUrlTemplate') ? { playUrlTemplate: String(args.playUrlTemplate) } : {}),
+    ...(optionalString(args, 'lyricUrlTemplate') ? { lyricUrlTemplate: String(args.lyricUrlTemplate) } : {}),
+    mapping: readMapping(args.mapping),
+    ...(headers ? { headers } : {}),
+    ...(optionalString(args, 'apiKey') !== undefined ? { apiKey: String(args.apiKey) } : {}),
+    apiKeyIn: args.apiKeyIn === 'query' ? 'query' : 'header',
+    ...(optionalString(args, 'apiKeyName') ? { apiKeyName: String(args.apiKeyName) } : {}),
+    ...(optionalString(args, 'apiKeyPrefix') !== undefined
+      ? { apiKeyPrefix: String(args.apiKeyPrefix) }
+      : {}),
+    enabled: args.enabled !== false,
+    ...(args.priority !== undefined ? { priority: Number(args.priority) } : {}),
+    ...(args.timeoutMs !== undefined ? { timeoutMs: Number(args.timeoutMs) } : {}),
+  };
+}
+
+function readSourcePatch(args: Record<string, unknown>): Partial<CustomSourceConfig> {
+  const patch: Partial<CustomSourceConfig> = {};
+  const name = optionalString(args, 'name');
+  if (name !== undefined) patch.name = name;
+  const searchUrl = optionalString(args, 'searchUrl');
+  if (searchUrl !== undefined) patch.searchUrl = searchUrl;
+  const playUrlTemplate = optionalString(args, 'playUrlTemplate');
+  if (playUrlTemplate !== undefined) patch.playUrlTemplate = playUrlTemplate;
+  const lyricUrlTemplate = optionalString(args, 'lyricUrlTemplate');
+  if (lyricUrlTemplate !== undefined) patch.lyricUrlTemplate = lyricUrlTemplate;
+  const apiKey = optionalString(args, 'apiKey');
+  if (apiKey !== undefined) patch.apiKey = apiKey;
+  const apiKeyName = optionalString(args, 'apiKeyName');
+  if (apiKeyName !== undefined) patch.apiKeyName = apiKeyName;
+  const apiKeyPrefix = optionalString(args, 'apiKeyPrefix');
+  if (apiKeyPrefix !== undefined) patch.apiKeyPrefix = apiKeyPrefix;
+  if (args.apiKeyIn === 'header' || args.apiKeyIn === 'query') patch.apiKeyIn = args.apiKeyIn;
+  if (args.enabled !== undefined) patch.enabled = args.enabled !== false;
+  if (args.priority !== undefined) patch.priority = Number(args.priority);
+  if (args.timeoutMs !== undefined) patch.timeoutMs = Number(args.timeoutMs);
+  if (args.mapping) {
+    const mapping: Partial<CustomSourceConfig['mapping']> = readMapping(args.mapping);
+    for (const key of ['listPath', 'idPath', 'titlePath', 'artistPath'] as const) {
+      if (!mapping[key]) delete mapping[key];
+    }
+    if (Object.keys(mapping).length > 0) patch.mapping = mapping as CustomSourceConfig['mapping'];
+  }
+  const headers = readHeaders(args.headers);
+  if (headers) patch.headers = headers;
+  return patch;
+}
+
+function sourceSummary(config: CustomSourceConfig) {
+  return {
+    id: config.id,
+    name: config.name,
+    searchUrl: config.searchUrl,
+    enabled: config.enabled !== false,
+    hasApiKey: Boolean(config.apiKey),
+    hasLyric: Boolean(config.lyricUrlTemplate || config.mapping.lyricPath),
+  };
+}
+
 function registerBuiltinSkills() {
   skillRegistry.register({
     name: 'search_songs',
@@ -370,6 +465,156 @@ function registerBuiltinSkills() {
         context.actions.playFromList(context.search.filteredResults, song);
       }
       return JSON.stringify(playResult(keyword, song));
+    },
+  });
+
+  skillRegistry.register({
+    name: 'manage_sources',
+    description: '添加和管理用户自定义 HTTP JSON 音源。用户说“添加音源”“配置自己的音乐接口”“列出自定义音源”“测试某音源”“删除某音源”时调用。只接受接口地址与字段映射，不执行代码；测试连接前必须请求用户确认。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'add', 'update', 'remove', 'enable', 'test'],
+          description: 'list 列出；add 新增；update 修改；remove 删除；enable 启用/停用；test 测试连接',
+        },
+        id: { type: 'string', description: '音源 ID；添加时可省略，由名称生成并自动加 custom_ 前缀' },
+        name: { type: 'string', description: '音源展示名称' },
+        searchUrl: {
+          type: 'string',
+          description: '搜索接口 URL 模板，支持 {keyword}、{page}、{pageSize}、{apiKey} 占位符',
+        },
+        playUrlTemplate: {
+          type: 'string',
+          description: '播放地址模板，支持 {id}、{url}、{apiKey}；若映射里已有 playUrlPath 可不填',
+        },
+        lyricUrlTemplate: { type: 'string', description: '歌词接口模板，支持 {id}、{apiKey}' },
+        mapping: {
+          type: 'object',
+          description: 'JSON 字段路径映射，例如 data.items / id / title / artist',
+          properties: {
+            listPath: { type: 'string', description: '歌曲数组路径，空字符串表示响应本身是数组' },
+            idPath: { type: 'string' },
+            titlePath: { type: 'string' },
+            artistPath: { type: 'string' },
+            albumPath: { type: 'string' },
+            coverPath: { type: 'string' },
+            durationPath: { type: 'string' },
+            playUrlPath: { type: 'string' },
+            lyricPath: { type: 'string' },
+            totalPath: { type: 'string' },
+          },
+          required: ['listPath', 'idPath', 'titlePath', 'artistPath'],
+        },
+        headers: { type: 'object', description: '附加请求头，值是字符串' },
+        apiKey: { type: 'string', description: 'API Key；不会写入备份导出' },
+        apiKeyIn: { type: 'string', enum: ['header', 'query'], description: '默认 header' },
+        apiKeyName: { type: 'string', description: 'header 名或 query 参数名' },
+        apiKeyPrefix: { type: 'string', description: 'header 值前缀，默认 Bearer ，空字符串表示原样发送' },
+        enabled: { type: 'boolean' },
+        priority: { type: 'number' },
+        timeoutMs: { type: 'number', description: '请求超时，1000 到 30000 毫秒，默认 8000' },
+      },
+      required: ['action'],
+    },
+    execute: async (args, context) => {
+      const action = String(args.action || '');
+      try {
+        if (action === 'list') {
+          return JSON.stringify({
+            type: 'source_result',
+            action,
+            ok: true,
+            sources: context.sources.list().map(sourceSummary),
+          });
+        }
+
+        if (action === 'add') {
+          const saved = context.sources.add(readSourceConfig(args));
+          return JSON.stringify({
+            type: 'source_result',
+            action,
+            ok: true,
+            source: sourceSummary(saved),
+            message: `已添加音源「${saved.name}」，可立即在发现页切换使用。`,
+          });
+        }
+
+        if (action === 'update') {
+          const id = String(args.id || '').trim();
+          if (!id) throw new Error('请提供要修改的音源 ID');
+          const saved = context.sources.update(id, readSourcePatch(args));
+          return JSON.stringify({
+            type: 'source_result',
+            action,
+            ok: true,
+            source: sourceSummary(saved),
+            message: `已更新音源「${saved.name}」。`,
+          });
+        }
+
+        if (action === 'remove') {
+          const id = String(args.id || '').trim();
+          if (!id) throw new Error('请提供要删除的音源 ID');
+          const ok = context.sources.remove(id);
+          return JSON.stringify({
+            type: 'source_result',
+            action,
+            ok,
+            message: ok ? `已删除音源「${id}」。` : `音源「${id}」不存在。`,
+          });
+        }
+
+        if (action === 'enable') {
+          const id = String(args.id || '').trim();
+          if (!id) throw new Error('请提供音源 ID');
+          const enabled = args.enabled !== false;
+          const ok = context.sources.enable(id, enabled);
+          return JSON.stringify({
+            type: 'source_result',
+            action,
+            ok,
+            message: ok ? `已${enabled ? '启用' : '停用'}音源「${id}」。` : `音源「${id}」不存在。`,
+          });
+        }
+
+        if (action === 'test') {
+          const id = String(args.id || '').trim();
+          const current = context.sources.list().find((item) => item.id === id);
+          if (!current) throw new Error('请提供已存在的音源 ID');
+          const allowed = await context.actions.confirmAction(
+            `测试音源「${current.name}」`,
+            '将向这个自定义音源发起一次真实网络搜索请求，仅返回少量测试歌曲，允许吗？',
+          );
+          if (!allowed) {
+            return JSON.stringify({
+              type: 'error',
+              message: '用户拒绝了本次音源测试，请不要重试，可说明需要用户确认后才能测试。',
+            });
+          }
+          const result = await context.sources.test(id, context.signal);
+          return JSON.stringify({
+            type: 'source_result',
+            action,
+            ok: true,
+            ...result,
+            message: result.count > 0
+              ? `测试成功，返回 ${result.count} 首：${result.sample}`
+              : '测试成功，但接口没有返回歌曲。',
+          });
+        }
+
+        return JSON.stringify({
+          type: 'error',
+          message: '不支持的音源操作，可用：list / add / update / remove / enable / test',
+        });
+      } catch (error) {
+        return JSON.stringify({
+          type: 'error',
+          message: `音源操作失败：${(error as Error).message || '未知错误'}`,
+        });
+      }
     },
   });
 
@@ -717,6 +962,7 @@ export function useAgent() {
           return true;
         },
         confirmOnlineSearch: (keyword) => store.requestSearchConfirm(keyword),
+        confirmAction: (title, message) => store.requestSearchConfirm(title, { title, message }),
         playFromList,
         playNext,
         playPrevious,
@@ -726,6 +972,14 @@ export function useAgent() {
           revealed = true;
           window.dispatchEvent(new Event('agent-show-results'));
         },
+      },
+      sources: {
+        list: () => search.customSources,
+        add: (config) => search.addCustomSource(config),
+        update: (id, patch) => search.updateCustomSource(id, patch),
+        remove: (id) => search.removeCustomSource(id),
+        enable: (id, enabled) => search.setCustomSourceEnabled(id, enabled),
+        test: (id, requestSignal) => search.testCustomSource(id, requestSignal ?? signal),
       },
       playlists: {
         items: playlistStore.playlists.map((item) => ({

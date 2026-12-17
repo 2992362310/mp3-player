@@ -63,6 +63,23 @@ describe('agent store 在线搜索确认', () => {
     await expect(second).resolves.toBe(false);
     expect(store.pendingSearchConfirm).toBeNull();
   });
+
+  it('通用确认保留自定义标题和说明', async () => {
+    const store = useAgentStore();
+    const promise = store.requestSearchConfirm('测试音源', {
+      title: '测试音源「我的接口」',
+      message: '将发起一次真实网络请求，允许吗？',
+    });
+
+    expect(store.pendingSearchConfirm).toMatchObject({
+      keyword: '测试音源',
+      title: '测试音源「我的接口」',
+      message: '将发起一次真实网络请求，允许吗？',
+    });
+
+    store.resolveSearchConfirm(true);
+    await expect(promise).resolves.toBe(true);
+  });
 });
 
 describe('agent store 运行生命周期', () => {

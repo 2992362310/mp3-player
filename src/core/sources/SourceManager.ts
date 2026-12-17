@@ -32,6 +32,11 @@ class SourceManager {
     debug(`[SourceManager] 注册音源: ${source.name} (${source.id})`);
   }
 
+  /** 注销音源，供运行时删除/替换自定义音源使用 */
+  unregister(sourceId: string): void {
+    this.sources.delete(sourceId);
+  }
+
   /** 获取所有已注册的音源 */
   getAllSources(): ISourcePlugin[] {
     return Array.from(this.sources.values());

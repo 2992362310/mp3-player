@@ -75,10 +75,46 @@
           <button @click="player.togglePlayMode()" class="sketch-icon" :title="player.playModeLabel" :aria-label="player.playModeLabel" :disabled="!player.currentSong">
             <SketchIcon :name="modeIcon" :size="17" />
           </button>
+          <!-- 下载当前歌曲 -->
+          <div class="popover-anchor">
+            <button
+              @click="toggleDownloadMenu"
+              class="sketch-icon"
+              :class="{ active: showDownloadMenu }"
+              title="下载歌曲和歌词"
+              aria-label="下载歌曲和歌词"
+              :disabled="!player.currentSong"
+            >
+              <SketchIcon name="download" :size="17" />
+            </button>
+            <Teleport to="body">
+              <div v-if="showDownloadMenu" class="popover-overlay" @click="showDownloadMenu = false" />
+              <div v-if="showDownloadMenu" class="sleep-popover download-popover">
+                <div class="sleep-popover-header">
+                  <span>下载</span>
+                  <button class="sleep-popover-close" @click="showDownloadMenu = false" aria-label="关闭下载菜单">
+                    <SketchIcon name="x" :size="14" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  class="download-menu-item"
+                  :disabled="player.downloadingAudio"
+                  @click="downloadSong"
+                >
+                  {{ player.downloadingAudio ? '正在下载…' : '下载歌曲' }}
+                </button>
+                <button type="button" class="download-menu-item" @click="downloadLyric">
+                  下载歌词 .lrc
+                </button>
+                <p class="download-hint">仅保存你有权保存的内容；部分音源受限时会在浏览器中打开链接，请用菜单另存为。</p>
+              </div>
+            </Teleport>
+          </div>
           <!-- 睡眠定时 -->
           <div class="popover-anchor">
             <button
-              @click="showSleepMenu = !showSleepMenu"
+              @click="toggleSleepMenu"
               class="sketch-icon"
               :class="{ active: sleepTimer.active }"
               :title="sleepTimer.active ? `定时 ${sleepTimer.formattedRemaining}` : '睡眠定时'"
@@ -145,9 +181,9 @@
     </div>
 
     <Teleport to="body">
-      <div v-if="player.error" class="player-toast" role="alert">
-        <span class="player-toast-text">{{ player.error }}</span>
-        <button type="button" class="player-toast-close" @click="player.clearError()" aria-label="关闭">×</button>
+      <div v-if="player.error || downloadNotice" class="player-toast" :role="player.error ? 'alert' : 'status'">
+        <span class="player-toast-text">{{ player.error || downloadNotice }}</span>
+        <button type="button" class="player-toast-close" @click="dismissToast" aria-label="关闭">×</button>
       </div>
     </Teleport>
   </footer>
@@ -171,6 +207,8 @@ const progressEl = ref<HTMLElement | null>(null);
 const isDragging = ref(false);
 const dragProgress = ref(0);
 const showSleepMenu = ref(false);
+const showDownloadMenu = ref(false);
+const downloadNotice = ref('');
 
 const displayProgress = computed(() =>
   isDragging.value ? dragProgress.value : player.progress,
@@ -199,6 +237,7 @@ function startSleep(minutes: number) {
 }
 
 let errorTimer: ReturnType<typeof setTimeout> | null = null;
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(
   () => player.error,
@@ -208,6 +247,51 @@ watch(
     errorTimer = setTimeout(() => player.clearError(), 5000);
   },
 );
+
+watch(() => player.currentSong, () => {
+  showDownloadMenu.value = false;
+  showSleepMenu.value = false;
+});
+
+function toggleSleepMenu() {
+  showSleepMenu.value = !showSleepMenu.value;
+  if (showSleepMenu.value) showDownloadMenu.value = false;
+}
+
+function toggleDownloadMenu() {
+  showDownloadMenu.value = !showDownloadMenu.value;
+  if (showDownloadMenu.value) showSleepMenu.value = false;
+}
+
+function flashDownloadNotice(text: string) {
+  downloadNotice.value = text;
+  if (noticeTimer) clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    downloadNotice.value = '';
+    noticeTimer = null;
+  }, 4000);
+}
+
+function dismissToast() {
+  if (player.error) player.clearError();
+  downloadNotice.value = '';
+}
+
+async function downloadSong() {
+  if (!player.currentSong || player.downloadingAudio) return;
+  showDownloadMenu.value = false;
+  const outcome = await player.downloadCurrentSong();
+  if (outcome === 'saved') flashDownloadNotice('歌曲已保存');
+  else if (outcome === 'opened') {
+    flashDownloadNotice('音源不允许直接读取，已打开链接，请在浏览器中另存为');
+  }
+}
+
+function downloadLyric() {
+  if (!player.currentSong) return;
+  showDownloadMenu.value = false;
+  if (player.downloadCurrentLyric()) flashDownloadNotice('歌词已保存为 .lrc');
+}
 
 function progressFromClientX(clientX: number): number {
   const el = progressEl.value;
@@ -268,6 +352,7 @@ function toggleLyricPanel() {
 
 onBeforeUnmount(() => {
   if (errorTimer) clearTimeout(errorTimer);
+  if (noticeTimer) clearTimeout(noticeTimer);
 });
 </script>
 
@@ -460,5 +545,43 @@ onBeforeUnmount(() => {
 .btn-action-sm {
   padding: 4px 10px;
   font-size: 12px;
+}
+
+/* ===== 下载弹出层 ===== */
+.download-popover {
+  width: 224px;
+}
+
+.download-menu-item {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 9px 10px;
+  border: 1px var(--stroke-style-decor) var(--border);
+  border-radius: var(--radius-control);
+  background: var(--paper-bg);
+  color: var(--ink-soft);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.download-menu-item:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+.download-menu-item:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.download-hint {
+  margin: 8px 0 0;
+  font-family: var(--ui-font);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 </style>

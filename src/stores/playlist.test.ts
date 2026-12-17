@@ -96,4 +96,34 @@ describe('playlist store', () => {
     });
     expect(data.get('appTheme')).toBe('mint');
   });
+
+  it('恢复自定义音源时保留本机 API Key', () => {
+    const store = usePlaylistStore();
+    data.set('customSources', [{
+      id: 'custom_my-api',
+      name: '我的接口',
+      apiKey: 'local-secret',
+      searchUrl: 'https://example.com/search',
+      mapping: { listPath: 'items', idPath: 'id', titlePath: 'title', artistPath: 'artist' },
+    }]);
+
+    const restored = store.restoreBackupExtras({
+      customSources: [{
+        id: 'custom_my-api',
+        name: '备份接口',
+        apiKey: '',
+        searchUrl: 'https://backup.example/search',
+        mapping: { listPath: 'data', idPath: 'id', titlePath: 'name', artistPath: 'artist' },
+      }],
+    });
+
+    expect(restored).toBe(1);
+    expect(data.get('customSources')).toEqual([{
+      id: 'custom_my-api',
+      name: '备份接口',
+      apiKey: 'local-secret',
+      searchUrl: 'https://backup.example/search',
+      mapping: { listPath: 'data', idPath: 'id', titlePath: 'name', artistPath: 'artist' },
+    }]);
+  });
 });

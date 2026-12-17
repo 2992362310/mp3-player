@@ -144,9 +144,11 @@
         <div v-if="agent.pendingSearchConfirm" class="agent-search-confirm" role="alertdialog" aria-label="在线搜索确认">
           <p class="agent-search-confirm-title">
             <SketchIcon name="sparkle" :size="14" />
-            需要在线搜索「{{ agent.pendingSearchConfirm.keyword }}」
+            {{ agent.pendingSearchConfirm.title || `需要在线搜索「${agent.pendingSearchConfirm.keyword}」` }}
           </p>
-          <p class="agent-search-confirm-hint">本地没有匹配到歌曲。在线搜索会调用 GD 接口（有配额限制），允许吗？</p>
+          <p class="agent-search-confirm-hint">
+            {{ agent.pendingSearchConfirm.message || '本地没有匹配到歌曲。在线搜索会调用 GD 接口（有配额限制），允许吗？' }}
+          </p>
           <div class="agent-search-confirm-actions">
             <button type="button" class="agent-search-confirm-btn primary" @click="agent.resolveSearchConfirm(true)">
               允许搜索
@@ -436,6 +438,7 @@ function toolDisplay(message: AgentMessage): string {
   }
 
   const type = toolText(data.type);
+  const action = toolText(data.action);
   const items = Array.isArray(data.items) ? data.items : [];
 
   if (type === 'song_list') {
@@ -455,6 +458,25 @@ function toolDisplay(message: AgentMessage): string {
       ? `\n共 ${total} 首，展示前 ${items.length} 首。`
       : '';
     return `${list}${more}`;
+  }
+
+  if (type === 'source_result') {
+    if (action === 'list') {
+      if (items.length === 0) return '还没有自定义音源';
+      return items.map((raw) => {
+        const source = toolObject(raw) ?? {};
+        return `${toolText(source.name)}（${toolText(source.id)}，${source.enabled ? '启用' : '停用'}）`;
+      }).join('\n');
+    }
+    const source = toolObject(data.source);
+    const lines = [toolText(data.message)];
+    if (source) {
+      lines.push(`ID：${toolText(source.id)}`);
+      lines.push(`接口：${toolText(source.searchUrl)}`);
+      lines.push(`状态：${source.enabled ? '启用' : '停用'}`);
+    }
+    if (toolText(data.sample)) lines.push(`测试样例：${toolText(data.sample)}`);
+    return lines.filter(Boolean).join('\n');
   }
 
   if (type === 'local_match') {

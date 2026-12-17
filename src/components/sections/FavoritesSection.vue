@@ -284,7 +284,8 @@ import VirtualSongList from '../VirtualSongList.vue';
 import SongRow from '../SongRow.vue';
 import SketchIcon from '../icons/SketchIcon.vue';
 import { useAudio } from '../../composables/useAudio';
-import type { Song } from '../../core/sources/types';
+import type { CustomSourceConfig, Song } from '../../core/sources/types';
+import { sanitizeCustomSourceForBackup } from '../../core/sources/GenericHttpSource';
 import { isSameSong } from '../../core/song';
 import { usePlayerStore } from '../../stores/player';
 import { usePlaylistStore } from '../../stores/playlist';
@@ -398,6 +399,8 @@ function exportPlaylists() {
     globalBackgroundOpacity: storage.get('globalBackgroundOpacity', 0.28),
     agentConfig: { ...agentConfig, apiKey: '' },
     agentMessages: storage.get('agentMessages', []),
+    customSources: storage.get<CustomSourceConfig[]>('customSources', [])
+      .map(sanitizeCustomSourceForBackup),
   });
   const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);

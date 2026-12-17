@@ -9,6 +9,7 @@ import type {
   AgentToolCall,
   ChatCompletionResult,
 } from './types';
+import type { CustomSourceConfig } from '../sources/types';
 
 function makeContext(): AgentSkillContext {
   return {
@@ -33,11 +34,20 @@ function makeContext(): AgentSkillContext {
       canSearch: vi.fn(() => true),
       searchSongs: vi.fn(async () => true),
       confirmOnlineSearch: vi.fn(async () => true),
+      confirmAction: vi.fn(async () => true),
       playFromList: vi.fn(),
       playNext: vi.fn(),
       playPrevious: vi.fn(),
       togglePlay: vi.fn(),
       revealResults: vi.fn(),
+    },
+    sources: {
+      list: vi.fn(() => []),
+      add: vi.fn((config) => config),
+      update: vi.fn((_id, patch) => patch as CustomSourceConfig),
+      remove: vi.fn(() => true),
+      enable: vi.fn(() => true),
+      test: vi.fn(async () => ({ count: 1, total: 1, sample: '测试 - 歌手' })),
     },
     playlists: {
       items: [],

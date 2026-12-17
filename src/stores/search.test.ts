@@ -2,10 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import type { Song } from '../core/sources/types';
 
-const { searchMock } = vi.hoisted(() => ({ searchMock: vi.fn() }));
+const { searchMock, registerMock, unregisterMock, getAllSourcesMock } = vi.hoisted(() => ({
+  searchMock: vi.fn(),
+  registerMock: vi.fn(),
+  unregisterMock: vi.fn(),
+  getAllSourcesMock: vi.fn(() => []),
+}));
 
 vi.mock('../core/sources/SourceManager', () => ({
-  sourceManager: { search: searchMock },
+  sourceManager: {
+    search: searchMock,
+    register: registerMock,
+    unregister: unregisterMock,
+    getAllSources: getAllSourcesMock,
+  },
 }));
 
 import { useSearchStore } from './search';
@@ -18,6 +28,8 @@ describe('search store 并发竞态', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     searchMock.mockReset();
+    registerMock.mockReset();
+    unregisterMock.mockReset();
   });
 
   it('连续搜索：旧请求晚到时不得覆盖新请求的结果', async () => {
@@ -73,5 +85,33 @@ describe('search store 并发竞态', () => {
     // 取消后晚到的结果已通过 abort/stale 双通道被丢弃
     expect(store.keyword).toBe('again');
     expect(store.results.map((s) => s.id)).not.toContain('should-drop');
+  });
+
+  it('添加自定义音源时会规范化 ID、注册插件并拒绝重复', () => {
+    const store = useSearchStore();
+    const config = {
+      id: 'Test API',
+      name: '测试 API',
+      searchUrl: 'https://example.com/search?q={keyword}',
+      playUrlTemplate: 'https://example.com/stream/{id}',
+      mapping: {
+        listPath: 'items',
+        idPath: 'id',
+        titlePath: 'title',
+        artistPath: 'artist',
+      },
+    };
+
+    const saved = store.addCustomSource(config);
+
+    expect(saved.id).toBe('custom_test-api');
+    expect(store.customSources).toHaveLength(1);
+    expect(unregisterMock).toHaveBeenCalledWith('custom_test-api');
+    expect(registerMock).toHaveBeenCalledTimes(1);
+    expect(() => store.addCustomSource(config)).toThrow('已存在');
+
+    expect(store.removeCustomSource(saved.id)).toBe(true);
+    expect(store.customSources).toHaveLength(0);
+    expect(unregisterMock).toHaveBeenCalledWith('custom_test-api');
   });
 });

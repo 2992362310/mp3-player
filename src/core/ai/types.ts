@@ -4,7 +4,7 @@
  * 不需要改动 agent 主流程。
  */
 
-import type { Song } from '../sources/types';
+import type { CustomSourceConfig, Song } from '../sources/types';
 import type { AppTheme, ThemeCustomize } from '../theme';
 
 /** OpenAI 兼容的 function tool 定义 */
@@ -125,12 +125,23 @@ export interface AgentSkillContext {
      * 返回 true 表示用户允许，false 表示拒绝或已取消。
      */
     confirmOnlineSearch(keyword: string): Promise<boolean>;
+    /** 通用二次确认：用于测试自定义音源等真实网络副作用 */
+    confirmAction(title: string, message: string): Promise<boolean>;
     playFromList(songs: Song[], song: Song): void;
     playNext(): void;
     playPrevious(): void;
     togglePlay(): void;
     /** 搜索后切到发现页展示结果 */
     revealResults(): void;
+  };
+  /** 自定义音源管理能力（运行时配置，不执行用户代码） */
+  sources: {
+    list(): CustomSourceConfig[];
+    add(config: CustomSourceConfig): CustomSourceConfig;
+    update(id: string, patch: Partial<CustomSourceConfig>): CustomSourceConfig;
+    remove(id: string): boolean;
+    enable(id: string, enabled: boolean): boolean;
+    test(id: string, signal?: AbortSignal): Promise<{ count: number; total?: number; sample: string }>;
   };
   playlists: {
     items: AgentPlaylistSummary[];

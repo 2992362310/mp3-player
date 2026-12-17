@@ -5,8 +5,9 @@
 
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type { Song } from '../core/sources/types';
+import type { CustomSourceConfig, Song } from '../core/sources/types';
 import { sourceManager } from '../core/sources/SourceManager';
+import { GenericHttpSource, validateCustomSourceConfig } from '../core/sources/GenericHttpSource';
 import storage from '../core/storage';
 import { songKey } from '../core/song';
 import { formatUserError } from '../utils/errors';
@@ -72,6 +73,14 @@ function isQuickSearchFresh(item: QuickSearchCacheItem | undefined): item is Qui
   );
 }
 
+function loadStoredCustomSources(): CustomSourceConfig[] {
+  const saved = storage.get<unknown>('customSources', []);
+  if (!Array.isArray(saved)) return [];
+  return saved.filter((item): item is CustomSourceConfig => Boolean(
+    item && typeof item === 'object' && typeof (item as CustomSourceConfig).id === 'string',
+  ));
+}
+
 export const useSearchStore = defineStore('search', () => {
   const keyword = ref('');
   const results = ref<Song[]>([]);
@@ -93,6 +102,8 @@ export const useSearchStore = defineStore('search', () => {
   const sourceEnabledMap = ref<Record<string, boolean>>(
     storage.get<Record<string, boolean>>('searchSourceEnabled', {}),
   );
+  /** 用户通过 Agent 添加的声明式 HTTP 音源 */
+  const customSources = ref<CustomSourceConfig[]>(loadStoredCustomSources());
   const searchHistory = ref<SearchHistoryItem[]>(
     storage.get<SearchHistoryItem[]>('searchHistory', []),
   );
@@ -320,6 +331,105 @@ export const useSearchStore = defineStore('search', () => {
     saveActiveSnapshot();
 
     return true;
+  }
+
+  function persistCustomSources() {
+    storage.set('customSources', customSources.value);
+  }
+
+  function registerCustomSourceInstance(config: CustomSourceConfig) {
+    sourceManager.unregister(config.id);
+    sourceManager.register(new GenericHttpSource(config));
+  }
+
+  /** 启动时把已保存的自定义音源注册进 SourceManager */
+  function registerAllCustomSources() {
+    for (const saved of customSources.value) {
+      try {
+        registerCustomSourceInstance(validateCustomSourceConfig(saved));
+      } catch (error) {
+        console.warn(`[SearchStore] 自定义音源 ${saved.id} 配置无效，已跳过：`, error);
+      }
+    }
+    loadSources();
+  }
+
+  function addCustomSource(input: CustomSourceConfig): CustomSourceConfig {
+    const config = validateCustomSourceConfig(input);
+    if (customSources.value.some((item) => item.id === config.id)) {
+      throw new Error(`音源「${config.name}」已存在，请先更新或换一个 ID`);
+    }
+    customSources.value = [...customSources.value, config];
+    sourceEnabledMap.value = {
+      ...sourceEnabledMap.value,
+      [config.id]: config.enabled !== false,
+    };
+    storage.set('searchSourceEnabled', sourceEnabledMap.value);
+    persistCustomSources();
+    registerCustomSourceInstance(config);
+    loadSources();
+    return config;
+  }
+
+  function updateCustomSource(
+    id: string,
+    patch: Partial<CustomSourceConfig>,
+  ): CustomSourceConfig {
+    const index = customSources.value.findIndex((item) => item.id === id);
+    if (index === -1) throw new Error(`音源「${id}」不存在`);
+    const current = customSources.value[index];
+    const next = validateCustomSourceConfig({
+      ...current,
+      ...patch,
+      id,
+      mapping: { ...current.mapping, ...(patch.mapping || {}) },
+    });
+    const list = customSources.value.slice();
+    list[index] = next;
+    customSources.value = list;
+    sourceEnabledMap.value = {
+      ...sourceEnabledMap.value,
+      [id]: next.enabled !== false,
+    };
+    storage.set('searchSourceEnabled', sourceEnabledMap.value);
+    persistCustomSources();
+    registerCustomSourceInstance(next);
+    loadSources();
+    return next;
+  }
+
+  function removeCustomSource(id: string): boolean {
+    if (!customSources.value.some((item) => item.id === id)) return false;
+    customSources.value = customSources.value.filter((item) => item.id !== id);
+    sourceManager.unregister(id);
+    const enabledMap = { ...sourceEnabledMap.value };
+    delete enabledMap[id];
+    sourceEnabledMap.value = enabledMap;
+    storage.set('searchSourceEnabled', enabledMap);
+    persistCustomSources();
+    loadSources();
+    return true;
+  }
+
+  function setCustomSourceEnabled(id: string, enabled: boolean): boolean {
+    if (!customSources.value.some((item) => item.id === id)) return false;
+    updateCustomSource(id, { enabled });
+    setSourceEnabled(id, enabled);
+    return true;
+  }
+
+  async function testCustomSource(id: string, signal?: AbortSignal) {
+    const config = customSources.value.find((item) => item.id === id);
+    if (!config) throw new Error(`音源「${id}」不存在`);
+    const source = new GenericHttpSource(config);
+    const result = await source.search({ keyword: '测试', page: 1, pageSize: 1, signal });
+    return {
+      count: result.songs.length,
+      total: result.total,
+      sample: result.songs[0]
+        ? `${result.songs[0].title} - ${result.songs[0].artist}`
+        : '',
+    };
   }
 
   function loadSources() {
@@ -578,6 +688,7 @@ export const useSearchStore = defineStore('search', () => {
     sourceResults,
     currentSource,
     sources,
+    customSources,
     loading,
     isLoadingMore,
     error,
@@ -587,6 +698,12 @@ export const useSearchStore = defineStore('search', () => {
     searchHistory,
     enabledSources,
     loadSources,
+    registerAllCustomSources,
+    addCustomSource,
+    updateCustomSource,
+    removeCustomSource,
+    setCustomSourceEnabled,
+    testCustomSource,
     searchSongs,
     cancelActive,
     loadMore,

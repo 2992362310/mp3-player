@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
+import { useSearchStore } from './stores/search';
 import { debug } from './utils/log';
 import './assets/styles/main.css';
 
@@ -20,6 +21,7 @@ createGDMusicSources().forEach((source) => sourceManager.register(source));
 sourceManager.register(new AudiusSource());
 sourceManager.register(new JamendoSource());
 sourceManager.register(new LocalSource());
+useSearchStore().registerAllCustomSources();
 
 sourceManager.init().then(() => {
   debug('[Main] 音源管理器初始化完成');

@@ -4,6 +4,14 @@ import type { Song, Lyric } from '../core/sources/types';
 import { sourceManager } from '../core/sources/SourceManager';
 import { isSameSong, serializeSong, songKey } from '../core/song';
 import storage from '../core/storage';
+import { formatLrc } from '../core/local/formatLrc';
+import {
+  audioExtensionFromUrl,
+  downloadBlob,
+  downloadUrl,
+  safeFileName,
+  type DownloadOutcome,
+} from '../utils/download';
 import { formatUserError } from '../utils/errors';
 
 export type PlayMode = 'order' | 'random' | 'loop' | 'single';
@@ -38,6 +46,8 @@ export const usePlayerStore = defineStore('player', () => {
   const duration = ref(0);
   const loading = ref(false);
   const error = ref('');
+  const currentPlayUrl = ref<string | null>(null);
+  const downloadingAudio = ref(false);
   const lyric = ref<Lyric | null>(null);
   const currentLyricIndex = ref(-1);
 
@@ -167,6 +177,7 @@ export const usePlayerStore = defineStore('player', () => {
   async function playSong(song: Song, resolvedUrl?: string, options?: { addToHistory?: boolean }): Promise<string | null> {
     loading.value = true;
     error.value = '';
+    currentPlayUrl.value = null;
     // 先切换当前曲，避免等 URL 时列表无高亮、像“没反应”
     currentSong.value = serializeSong(song);
     const idx = queue.value.findIndex((s) => isSameSong(s, song));
@@ -177,6 +188,7 @@ export const usePlayerStore = defineStore('player', () => {
     try {
       const url = resolvedUrl || await sourceManager.getPlayUrl(song, qualityCascade.value);
       if (!url) throw new Error('无法获取播放地址');
+      currentPlayUrl.value = url;
       if (options?.addToHistory !== false) addToHistory(song);
       loadLyric(song);
       persistSession();
@@ -255,6 +267,65 @@ export const usePlayerStore = defineStore('player', () => {
     } catch { lyric.value = null; }
   }
 
+  function downloadBaseName(song: Song): string {
+    return safeFileName(`${song.artist} - ${song.title}`, safeFileName(song.title || 'music'));
+  }
+
+  /** 下载当前播放歌曲；音源禁止跨域读取时返回 opened，由 UI 引导用户另存为 */
+  async function downloadCurrentSong(): Promise<DownloadOutcome | null> {
+    const song = currentSong.value;
+    if (!song) {
+      error.value = '请先播放一首歌曲';
+      return null;
+    }
+    if (downloadingAudio.value) return null;
+
+    downloadingAudio.value = true;
+    error.value = '';
+    try {
+      const url = currentPlayUrl.value
+        || await sourceManager.getPlayUrl(song, qualityCascade.value);
+      if (!url) throw new Error('无法获取播放地址');
+      currentPlayUrl.value = url;
+
+      const mimeType = String(song.raw?.mimeType || song.raw?.mime || '');
+      const originalFileName = String(song.raw?.fileName || '');
+      const ext = audioExtensionFromUrl(url, mimeType, originalFileName);
+      return await downloadUrl(url, `${downloadBaseName(song)}.${ext}`);
+    } catch (e) {
+      console.error('[Player] 下载歌曲失败:', e);
+      error.value = formatUserError(e, '下载失败，请稍后重试');
+      return null;
+    } finally {
+      downloadingAudio.value = false;
+    }
+  }
+
+  /** 下载当前播放歌曲的歌词，保存为 UTF-8 BOM 的 .lrc 文件 */
+  function downloadCurrentLyric(): string | null {
+    const song = currentSong.value;
+    if (!song) {
+      error.value = '请先播放一首歌曲';
+      return null;
+    }
+    if (!lyric.value?.text?.trim() && !lyric.value?.lines?.length) {
+      error.value = '当前歌曲暂无歌词';
+      return null;
+    }
+
+    error.value = '';
+    try {
+      const fileName = `${downloadBaseName(song)}.lrc`;
+      const content = `\uFEFF${formatLrc(lyric.value, song)}`;
+      downloadBlob(new Blob([content], { type: 'text/plain;charset=utf-8' }), fileName);
+      return fileName;
+    } catch (e) {
+      console.error('[Player] 下载歌词失败:', e);
+      error.value = formatUserError(e, '歌词下载失败，请稍后重试');
+      return null;
+    }
+  }
+
   function updateCurrentLyric() {
     const lines = lyric.value?.lines;
     if (!lines?.length) return;
@@ -298,14 +369,14 @@ export const usePlayerStore = defineStore('player', () => {
 
   return {
     currentSong, isPlaying, playMode, volume, muted, preferredQuality,
-    currentTime, duration, loading, error, lyric, currentLyricIndex,
-    queue, currentIndex, setQueue, recentPlays,
+    currentTime, duration, loading, error, currentPlayUrl, downloadingAudio,
+    lyric, currentLyricIndex, queue, currentIndex, setQueue, recentPlays,
     favorites, favoriteCount, isFavorite, toggleFavorite, addFavorites,
     progress, formattedCurrentTime, formattedDuration, currentLyricText,
     playModeLabel, qualityCascade,
     playSong, resolvePlayUrl, togglePlay, setPlaying, setError, clearError,
     setVolume, toggleMute, togglePlayMode, setPreferredQuality,
-    updateTime, loadLyric, formatTime,
+    updateTime, loadLyric, downloadCurrentSong, downloadCurrentLyric, formatTime,
     addToHistory, clearRecentPlays, persistSession, readSession, applySession, restoreSession,
   };
 });
